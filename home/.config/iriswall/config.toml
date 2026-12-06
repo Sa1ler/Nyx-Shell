@@ -1,0 +1,36 @@
+# iriswall — конфиг
+# После правки: iriswall reload
+
+# Папка с обоями (jpg, png, webp, bmp, gif; без вложенных папок)
+dir = "~/.config/hypr/walls"
+
+effect = "zoom"
+effects = ["iris", "sweep", "ripple", "mosaic", "zoom", "ink"]
+
+# Текущие обои. Демон сам обновляет эту строку при каждой смене.
+# Можно поменять руками и выполнить `iriswall reload`.
+current = "/home/graff/.config/hypr/walls/anime-style-cozy-home-interior-with-furnishings.jpg"
+
+# fill — заполнить экран с обрезкой, fit — вписать целиком (поля цвета background)
+mode = "fill"
+
+# Длительность перехода (мс). 0 — без анимации
+transition_ms = 1400
+
+# ease-in-out | ease-out | linear
+easing = "ease-in-out"
+
+# Мягкость края круга: доля от половины диагонали экрана (0.0 — резкий край)
+softness = 0.18
+
+# Лёгкий «разворот»: новые обои стартуют увеличенными на эту долю и оседают (0.0 — выкл)
+zoom = 0.05
+
+# Автосмена каждые N секунд (0 — выключено)
+interval = 0
+
+# true — случайный выбор при автосмене и команде next
+random = false
+
+# Цвет фона (поля в режиме fit и пока нет картинки)
+background = "#000000"

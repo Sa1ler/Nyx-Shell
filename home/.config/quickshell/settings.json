@@ -1,0 +1,35 @@
+{
+  "theme": {
+    "current": "golden"
+  },
+  "launcher": {
+    "maxResults": 20,
+    "searchDebounce": 100,
+    "showIcons": true,
+    "usageRanks": {
+      "Firefox": 40,
+      "Files": 8,
+      "Terminal": 23,
+      "Telegram": 5,
+      "Happ": 23,
+      "Bluetooth Manager": 1,
+      "btop++": 1,
+      "Ski": 4,
+      "Visual Studio Code": 11,
+      "About Xfce": 1,
+      "CMake": 2,
+      "OBS Studio": 1
+    }
+  },
+  "settings": {
+    "animations": true,
+    "soundEffects": true,
+    "soundVolume": 100
+  },
+  "notifications": {
+    "dnd": false
+  },
+  "display": {
+    "nightMode": false
+  }
+}

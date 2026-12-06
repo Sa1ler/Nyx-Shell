@@ -1,0 +1,80 @@
+{
+  // ==================== ТЕМА И ВНЕШНИЙ ВИД ====================
+  "workbench.colorTheme": "Bearded Theme feat. Gold D Raynh", // Тема редактора
+  "workbench.iconTheme": "bearded-icons", // Иконки файлов
+  "workbench.colorCustomizations": {
+    "editorGhostText.foreground": "#2CD7F6" // Цвет подсказок Copilot
+  },
+
+  // ==================== ПЛАВНОСТЬ И АНИМАЦИЯ ====================
+  "workbench.list.smoothScrolling": true, // Плавный скролл списков
+  "editor.smoothScrolling": true, // Плавный скролл редактора
+  "editor.cursorSmoothCaretAnimation": "on", // Плавный курсор
+  "editor.mouseWheelScrollSensitivity": 1, // Чувствительность колеса
+  "editor.fastScrollSensitivity": 2, // Скорость быстрого скролла
+  "terminal.integrated.smoothScrolling": true, // Плавный скролл терминала
+
+  // ==================== РЕДАКТОР ====================
+  "editor.renderLineHighlight": "all", // Подсветка строки с курсором
+  "editor.minimap.enabled": false, // Отключить мини-карту
+  "editor.selectionHighlight": true, // Подсветка выделения
+  "editor.occurrencesHighlight": "singleFile", // Подсветка вхождений
+  "editor.renderControlCharacters": false, // Скрыть управляющие символы
+  "editor.renderWhitespace": "boundary", // Показывать пробелы по краям
+  "editor.links": true, // Кликабельные ссылки
+  "editor.disableMonospaceOptimizations": false, // Оптимизация шрифта
+  "editor.fontLigatures": false, // Отключить лигатуры
+  "editor.folding": true, // Сворачивание кода
+  "editor.foldingHighlight": true, // Подсветка сворачивания
+  "editor.cursorBlinking": "expand", // Анимация курсора
+  "editor.fontFamily": "CASCADIA CODE", // Шрифт редактора
+
+  // ==================== РАБОЧАЯ ОБЛАСТЬ ====================
+  "workbench.startupEditor": "none", // Ничего при запуске
+  "workbench.editor.openPositioning": "right", // Вкладки справа
+  "workbench.editor.tabSizing": "fit", // Размер вкладок по содержимому
+  "workbench.editor.highlightModifiedTabs": true, // Подсветка изменений
+  "workbench.editor.empty.hint": "hidden", // Скрыть подсказку
+  "workbench.statusBar.visible": true, // Показать статус-бар
+  "workbench.sideBar.location": "left", // Боковая панель слева
+
+  // ==================== ПРОВОДНИК ====================
+  "explorer.decorations.colors": false, // Отключить цвета в проводнике
+  "explorer.confirmDelete": false, // Без подтверждения удаления
+
+  // ==================== ПОДСКАЗКИ ====================
+  "editor.quickSuggestions": {
+    "other": true, // Подсказки везде
+    "comments": false, // Кроме комментариев
+    "strings": false // И строк
+  },
+
+  // ==================== РАСШИРЕНИЯ ====================
+  "python.analysis.typeCheckingMode": "basic", // Типизация Python
+  "python.createEnvironment.trigger": "off", // Отключить создание окружения
+  "liveServer.settings.donotVerifyTags": true, // Не проверять теги
+  "liveServer.settings.donotShowInfoMsg": true, // Скрыть инфо Live Server
+  "database-client.autoSync": true, // Автосинхронизация БД
+  "vscode-pets.theme": "forest", // Тема питомцев
+
+  // ==================== COPILOT И ЧАТ ====================
+  "github.copilot.enable": {
+    "*": false, // Copilot выключен везде
+    "plaintext": false,
+    "markdown": false,
+    "scminput": false
+  },
+  "chat.agentSessionsViewLocation": "single-view", // Чат в одном окне
+  "chat.agentHost.byokModels.enabled": true, // Свои модели AI
+
+  // ==================== ТЕРМИНАЛ ====================
+  "terminal.integrated.cursorBlinking": true, // Мерцание курсора
+  "terminal.integrated.textBlinking": true, // Мерцание текста
+
+  // ==================== НАВИГАЦИЯ ====================
+  "breadcrumbs.enabled": true,
+  "security.workspace.trust.untrustedFiles": "open",
+  "editor.matchBrackets": "never",
+  "explorer.confirmPasteNative": false,
+  "explorer.confirmDragAndDrop": false // Хлебные крошки
+}

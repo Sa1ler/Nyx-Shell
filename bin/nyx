@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# nyx: управление Quickshell и системой
+set -u
+
+NYX_REAL="$(readlink -f "${BASH_SOURCE[0]}")"
+NYX_HOME="${NYX_HOME:-$(dirname "$(dirname "$NYX_REAL")")}"
+# shellcheck source=/dev/null
+source "$NYX_HOME/lib/ui.sh"
+# shellcheck source=/dev/null
+source "$NYX_HOME/lib/dots.sh"
+
+QS_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
+SETTINGS="$QS_DIR/settings.json"
+THEMES_DIR="$QS_DIR/themes"
+IPC_BAR="bar"          # шелл, в котором живёт IpcHandler "topbar"
+
+# ---------- утилиты ----------
+
+shells() {            # имена всех папок с shell.qml
+    local d
+    for d in "$QS_DIR"/*/; do
+        [ -f "$d/shell.qml" ] && basename "$d"
+    done
+}
+
+pids_of() {           # PID процессов шелла $1
+    pgrep -f -- "(qs|quickshell)( .*)? -c $1( |\$)" 2>/dev/null
+}
+
+is_running() { [ -n "$(pids_of "$1")" ]; }
+
+resolve() {           # "all" или имя -> список имён
+    if [ "$1" = "all" ] || [ -z "$1" ]; then shells; else
+        [ -f "$QS_DIR/$1/shell.qml" ] || { echo "нет шелла: $1" >&2; return 1; }
+        echo "$1"
+    fi
+}
+
+need_jq() { command -v jq >/dev/null || { echo "нужен jq: sudo pacman -S jq" >&2; exit 1; }; }
+
+fmt_uptime() {        # секунды -> 2d3h / 4h12m / 7m05s
+    local s=$1 d h m
+    d=$((s / 86400)); h=$((s % 86400 / 3600)); m=$((s % 3600 / 60))
+    if   [ "$d" -gt 0 ]; then echo "${d}d${h}h"
+    elif [ "$h" -gt 0 ]; then echo "${h}h${m}m"
+    else printf '%dm%02ds' "$m" $((s % 60)); fi
+}
+
+cpu_ticks() {         # utime+stime процесса в тиках
+    sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $12 + $13}'
+}
+
+# ---------- команды Quickshell ----------
+
+cmd_start() {
+    local n
+    for n in $(resolve "${1:-all}"); do
+        if is_running "$n"; then echo "= $n уже запущен"; continue; fi
+        qs -c "$n" -d && echo "+ $n запущен"
+    done
+}
+
+cmd_stop() {
+    local n
+    for n in $(resolve "${1:-all}"); do
+        if is_running "$n"; then qs kill -c "$n" && echo "- $n остановлен"; else echo "= $n не запущен"; fi
+    done
+}
+
+cmd_reload() {
+    local n
+    for n in $(resolve "${1:-all}"); do
+        is_running "$n" && qs kill -c "$n"
+        sleep 0.3
+        qs -c "$n" -d && echo "↻ $n перезапущен"
+    done
+}
+
+cmd_status() {
+    if [ "${1:-}" = "-w" ]; then exec watch -n 2 -c "$0" status; fi
+
+    local n p tck dt=0.5 ver wm
+    tck=$(getconf CLK_TCK)
+    declare -A PID T0
+
+    # первый замер CPU для всех запущенных шеллов
+    for n in $(shells); do
+        p=$(pids_of "$n" | head -1)
+        PID[$n]=$p
+        [ -n "$p" ] && T0[$n]=$(cpu_ticks "$p")
+    done
+    sleep "$dt"
+
+    ver=$(qs --version 2>/dev/null | head -1)
+    wm="${XDG_CURRENT_DESKTOP:-?}"
+    echo "${C_B}nyx${C_0} ${C_DIM}·${C_0} ${ver:-quickshell ?} ${C_DIM}·${C_0} $wm"
+
+    # текущие настройки
+    if command -v jq >/dev/null && [ -f "$SETTINGS" ]; then
+        jq -r '"тема: \(.theme.current)   dnd: \(.notifications.dnd)   ночной режим: \(.display.nightMode)   звуки: \(.settings.soundEffects) (\(.settings.soundVolume)%)"' "$SETTINGS" 2>/dev/null \
+            | sed 's/true/вкл/g; s/false/выкл/g'
+    fi
+    echo
+
+    printf '%s%-14s %-9s %-7s %-8s %5s %8s %8s %4s %4s %4s%s\n' "$C_DIM" \
+        SHELL STATE PID UPTIME "CPU%" "PSS,МБ" "PRIV,МБ" THR FD INO "$C_0"
+
+    local up t1 cpu mem pss priv thr fds ino running=0 total=0
+    for n in $(shells); do
+        p=${PID[$n]}
+        if [ -z "$p" ]; then
+            printf '%-14s %s%-9s%s %s\n' "$n" "$C_BAD" "stopped" "$C_0" "${C_DIM}-${C_0}"
+            continue
+        fi
+        up=$(fmt_uptime "$(ps -o etimes= -p "$p" | tr -d ' ')")
+        t1=$(cpu_ticks "$p")
+        cpu=$(awk -v a="${T0[$n]:-0}" -v b="${t1:-0}" -v t="$tck" -v d="$dt" 'BEGIN{printf "%.1f", (b-a)/t/d*100}')
+        mem=$(awk '/^Pss:/ {pss=$2} /^Private_(Clean|Dirty):/ {pv+=$2} END{printf "%.1f %.1f", pss/1024, pv/1024}' \
+              "/proc/$p/smaps_rollup" 2>/dev/null)
+        pss=${mem% *}; priv=${mem#* }
+        thr=$(awk '/^Threads:/ {print $2}' "/proc/$p/status" 2>/dev/null)
+        fds=$(ls "/proc/$p/fd" 2>/dev/null | wc -l)
+        ino=$(ls -l "/proc/$p/fd" 2>/dev/null | grep -c inotify)
+
+        printf '%-14s %s%-9s%s %-7s %-8s %5s %8s %8s %4s %4s %4s\n' \
+            "$n" "$C_OK" "running" "$C_0" "$p" "$up" "$cpu" "${pss:-?}" "${priv:-?}" "${thr:-?}" "$fds" "$ino"
+        running=$((running + 1))
+        total=$(awk -v a="$total" -v b="${pss:-0}" 'BEGIN{printf "%.1f", a+b}')
+    done
+
+    echo
+    echo "${C_DIM}запущено:${C_0} $running/$(shells | wc -l)   ${C_DIM}суммарно PSS:${C_0} ${total} МБ   ${C_DIM}CPU за ${dt}с${C_0}"
+
+    # проверка IPC острова
+    if is_running "$IPC_BAR"; then
+        if timeout 2 qs -c "$IPC_BAR" ipc show >/dev/null 2>&1; then
+            echo "${C_DIM}ipc ($IPC_BAR):${C_0} ${C_OK}отвечает${C_0}"
+        else
+            echo "${C_DIM}ipc ($IPC_BAR):${C_0} ${C_BAD}не отвечает${C_0}"
+        fi
+    fi
+}
+
+cmd_log() {
+    [ -n "${1:-}" ] || { echo "использование: nyx log <шелл>" >&2; exit 1; }
+    qs log -c "$1" -f 2>/dev/null || qs log -c "$1"
+}
+
+# nyx ipc <шелл> <target> <функция> [аргументы]
+cmd_ipc() {
+    [ $# -ge 3 ] || { qs -c "${1:-$IPC_BAR}" ipc show; return; }
+    local sh="$1"; shift
+    qs -c "$sh" ipc call "$@"
+}
+
+# быстрые режимы острова: nyx toggle launcher|theme|wallpaper|screenshot
+cmd_toggle() { qs -c "$IPC_BAR" ipc call topbar toggle "${1:?режим: launcher theme wallpaper screenshot}"; }
+cmd_close()  { qs -c "$IPC_BAR" ipc call topbar close  "${1:?режим}"; }
+
+# nyx theme            -> текущая и список
+# nyx theme <имя>      -> применить (SettingsManager подхватит файл сам)
+cmd_theme() {
+    need_jq
+    if [ -z "${1:-}" ]; then
+        echo "текущая: $(jq -r '.theme.current' "$SETTINGS")"
+        echo "доступны: $(ls "$THEMES_DIR" | sed 's/\.json$//' | tr '\n' ' ')"
+        return
+    fi
+    [ -f "$THEMES_DIR/$1.json" ] || { echo "нет темы: $1" >&2; exit 1; }
+    setting_set '.theme.current = $v' "$1"
+    echo "тема: $1"
+}
+
+# nyx dnd [on|off]   /   nyx night [on|off]
+cmd_dnd()   { toggle_bool '.notifications.dnd' "${1:-}"; }
+cmd_night() { toggle_bool '.display.nightMode' "${1:-}"; }
+
+setting_set() {       # setting_set '<jq-выражение с $v>' <значение>
+    local tmp; tmp=$(mktemp "$SETTINGS.XXXXXX")
+    jq --arg v "$2" "$1" "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"
+}
+
+toggle_bool() {       # toggle_bool <jq-путь> [on|off]
+    need_jq
+    local path="$1" want="$2" cur new tmp
+    cur=$(jq -r "$path" "$SETTINGS")
+    case "$want" in
+        on)  new=true ;;
+        off) new=false ;;
+        "")  [ "$cur" = true ] && new=false || new=true ;;
+        *)   echo "on|off" >&2; exit 1 ;;
+    esac
+    tmp=$(mktemp "$SETTINGS.XXXXXX")
+    jq "$path = $new" "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"
+    echo "$path = $new"
+}
+
+cmd_mem() {           # PSS и приватная память по каждому шеллу
+    local n p
+    for n in $(shells); do
+        p=$(pids_of "$n" | head -1); [ -n "$p" ] || continue
+        echo "== $n (pid $p)"
+        grep -E '^(Pss|Private_Clean|Private_Dirty|Rss):' "/proc/$p/smaps_rollup"
+    done
+}
+
+cmd_libs() {          # подозрительные загруженные библиотеки (для оптимизации)
+    local n p
+    for n in $(shells); do
+        p=$(pids_of "$n" | head -1); [ -n "$p" ] || continue
+        echo "== $n"
+        awk '{print $6}' "/proc/$p/maps" | grep '\.so' | sort -u \
+            | grep -Ei 'multimedia|ffmpeg|webengine|quick3d|graphicaleffects|qt5compat|controls2' || echo "  (чисто)"
+    done
+}
+
+cmd_help() {
+cat <<'EOF'
+nyx: управление Quickshell и системой
+
+  nyx status [-w]              состояние, CPU, память, настройки (-w: обновлять)
+  nyx start  [шелл|all]        запустить
+  nyx stop   [шелл|all]        остановить
+  nyx reload [шелл|all]        перезапустить (по умолчанию all)
+  nyx log <шелл>               логи шелла
+  nyx ipc [шелл] <target> <функция> [арг]   вызов IPC (без аргументов: список)
+
+  nyx toggle <launcher|theme|wallpaper|screenshot>   открыть/закрыть панель острова
+  nyx close  <режим>
+
+  nyx theme [имя]              показать или сменить тему
+  nyx dnd   [on|off]           не беспокоить (без аргумента: переключить)
+  nyx night [on|off]           ночной режим
+
+  nyx mem                      PSS/приватная память
+  nyx libs                     лишние Qt-библиотеки в процессах
+
+  nyx sync [-m "текст"] [--no-push] [-f]   собрать конфиги и пакеты, закоммитить, залить на GitHub
+  nyx install [-y] [--no-pkgs] [--no-restore]   развернуть систему
+  nyx restore                  разложить конфиги из репозитория
+  nyx update                   подтянуть репозиторий и применить
+  nyx pkgs                     обновить списки пакетов
+EOF
+}
+
+case "${1:-help}" in
+    start)  shift; cmd_start  "$@" ;;
+    stop)   shift; cmd_stop   "$@" ;;
+    reload|restart) shift; cmd_reload "$@" ;;
+    status|st) shift; cmd_status "$@" ;;
+    log)    shift; cmd_log    "$@" ;;
+    ipc)    shift; cmd_ipc    "$@" ;;
+    toggle) shift; cmd_toggle "$@" ;;
+    close)  shift; cmd_close  "$@" ;;
+    theme)  shift; cmd_theme  "$@" ;;
+    dnd)    shift; cmd_dnd    "$@" ;;
+    night)  shift; cmd_night  "$@" ;;
+    mem)    cmd_mem ;;
+    libs)   cmd_libs ;;
+    install) shift; cmd_install "$@" ;;
+    restore) cmd_restore ;;
+    update)  cmd_update ;;
+    sync)    shift; cmd_sync "$@" ;;
+    pkgs)    dump_packages ;;
+    help|-h|--help|*) cmd_help ;;
+esac

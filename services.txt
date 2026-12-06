@@ -1,0 +1,4 @@
+# системные: enable --now; пользовательские с префиксом user:
+NetworkManager
+bluetooth
+# user:pipewire
