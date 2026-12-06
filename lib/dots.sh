@@ -7,6 +7,7 @@ PKG_DIR="$NYX_HOME/packages"
 
 SECRET_RE='-----BEGIN [A-Z ]*PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9]{32,}'
 MAX_FILE_MB=5
+MAX_WALL_MB=50
 
 # ---------- манифест ----------
 
@@ -72,6 +73,7 @@ link_nyx() {
     chmod +x "$NYX_HOME/bin/nyx"
     ln -sfn "$NYX_HOME/bin/nyx" "$HOME/.local/bin/nyx"
     ok "nyx → ~/.local/bin/nyx"
+    setup_starship
     case ":$PATH:" in
         *":$HOME/.local/bin:"*) ;;
         *) warn "~/.local/bin нет в PATH: добавь в ~/.zshrc или ~/.bashrc" ;;
@@ -119,7 +121,7 @@ cmd_install() {
     if ((do_pkgs)); then
         step "Система"
         run "обновление системы" sudo pacman -Syu --noconfirm || return 1
-        run "git, rsync, jq, base-devel" sudo pacman -S --needed --noconfirm git rsync jq base-devel || return 1
+        run "git, rsync, jq, base-devel" sudo pacman -S --needed --noconfirm git rsync jq base-devel starship || return 1
 
         step "AUR-хелпер"
         install_yay || return 1
@@ -196,7 +198,7 @@ cmd_sync() {
     cd "$NYX_HOME" || return 1
 
     # большие файлы (обои, архивы) в репозиторий не нужны
-    local big; big=$(find "$DOTS" -type f -size +"${MAX_FILE_MB}"M 2>/dev/null)
+    local big; big=$(find "$DOTS" -type f \( -size +"${MAX_FILE_MB}"M ! -path "*/walls/*" -o -size +"${MAX_WALL_MB}"M \) 2>/dev/null)
     if [ -n "$big" ] && ! ((force)); then
         err "файлы больше ${MAX_FILE_MB} МБ, добавь их в исключения (!) в manifest.conf:"
         echo "$big" | sed "s|^$DOTS/|      |"
@@ -242,5 +244,24 @@ cmd_sync() {
         }
     else
         info "push пропущен (--no-push)"
+    fi
+}
+# ---------- starship ----------
+
+setup_starship() {
+    command -v starship >/dev/null || { warn "starship не установлен, пропускаю"; return 0; }
+    local sh rc line
+    sh=$(basename "${SHELL:-bash}")
+    case "$sh" in
+        zsh)  rc="$HOME/.zshrc";                   line='eval "$(starship init zsh)"' ;;
+        fish) rc="$HOME/.config/fish/config.fish"; line='starship init fish | source' ;;
+        *)    rc="$HOME/.bashrc";                  line='eval "$(starship init bash)"' ;;
+    esac
+    mkdir -p "$(dirname "$rc")"; touch "$rc"
+    if grep -q 'starship init' "$rc"; then
+        ok "starship уже подключён в $(basename "$rc")"
+    else
+        printf '\n# starship\n%s\n' "$line" >> "$rc"
+        ok "starship подключён в $(basename "$rc")"
     fi
 }

@@ -33,14 +33,12 @@ rsync
 sddm
 sof-firmware
 sox
+starship
 swaybg
 sysstat
 telegram-desktop
 thunar
 tree
-ttf-cascadia-code
-ttf-cascadia-code-nerd
-ttf-iosevka-nerd
 unzip
 uwsm
 wev
