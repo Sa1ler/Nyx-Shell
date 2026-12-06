@@ -153,8 +153,8 @@ cmd_ipc() {
     qs -c "$sh" ipc call "$@"
 }
 
-# быстрые режимы острова: nyx toggle launcher|theme|wallpaper|screenshot
-cmd_toggle() { qs -c "$IPC_BAR" ipc call topbar toggle "${1:?режим: launcher theme wallpaper screenshot}"; }
+# быстрые режимы острова: nyx toggle launcher|theme|wallpaper|screenshot|wifi
+cmd_toggle() { qs -c "$IPC_BAR" ipc call topbar toggle "${1:?режим: launcher theme wallpaper screenshot wifi}"; }
 cmd_close()  { qs -c "$IPC_BAR" ipc call topbar close  "${1:?режим}"; }
 
 # nyx theme            -> текущая и список
@@ -225,7 +225,7 @@ nyx: управление Quickshell и системой
   nyx log <шелл>               логи шелла
   nyx ipc [шелл] <target> <функция> [арг]   вызов IPC (без аргументов: список)
 
-  nyx toggle <launcher|theme|wallpaper|screenshot>   открыть/закрыть панель острова
+  nyx toggle <launcher|theme|wallpaper|screenshot|wifi>   открыть/закрыть панель острова
   nyx close  <режим>
 
   nyx theme [имя]              показать или сменить тему
