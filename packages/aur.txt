@@ -2,4 +2,3 @@ happ-desktop-bin
 quickshell-git
 visual-studio-code-bin
 wl-gammarelay-rs
-yay

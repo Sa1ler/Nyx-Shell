@@ -158,7 +158,7 @@ cmd_install() {
 dump_packages() {
     mkdir -p "$PKG_DIR"
     pacman -Qqent | grep -v -- '-debug$' | sort > "$PKG_DIR/pacman.txt"
-    pacman -Qqem  | grep -v -- '-debug$' | sort > "$PKG_DIR/aur.txt"
+    pacman -Qqem  | grep -vE -- '-debug$|^yay(-bin|-git)?$' | sort > "$PKG_DIR/aur.txt"
     ok "пакеты: pacman $(wc -l < "$PKG_DIR/pacman.txt"), AUR $(wc -l < "$PKG_DIR/aur.txt")"
 }
 

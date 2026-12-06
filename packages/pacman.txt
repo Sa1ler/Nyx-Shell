@@ -31,6 +31,7 @@ qt5-quickcontrols2
 qt6-virtualkeyboard
 rsync
 sddm
+shellcheck
 sof-firmware
 sox
 starship
