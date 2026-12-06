@@ -107,7 +107,6 @@ hl.bind(mainMod .. " + F", function()
 end)
 
 -- SUPER + ЛКМ (перетаскивание): двигать окно. Простой клик ничего не делает.
-hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, drag = true })
 -- SUPER + ПКМ: менять размер
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
