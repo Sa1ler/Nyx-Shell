@@ -1,12 +1,8 @@
 <div align="center">
 
-```
-  _ __  _   ___  __
- | '_ \| | | \ \/ /
- | | | | |_| |>  <
- |_| |_|\__, /_/\_\
-        |___/
-```
+<p align="center">
+  <img src=".home/.config/quckshell/assets/icons/Nyx-Banner.png" width="100%" alt="Nyx Banner">
+</p>
 
 # Nyx Shell
 
