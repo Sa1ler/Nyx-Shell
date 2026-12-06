@@ -1,7 +1,11 @@
 <div align="center">
 
 <p align="center">
-  <img src=".home/.config/quckshell/assets/icons/Nyx-Banner.png" width="100%" alt="Nyx Banner">
+  <img
+    src="https://raw.githubusercontent.com/Sa1ler/Nyx-Shell/main/home/.config/quickshell/assets/icons/Nyx-Banner.png"
+    width="100%"
+    alt="Nyx Banner"
+  />
 </p>
 
 # Nyx Shell
