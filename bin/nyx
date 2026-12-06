@@ -240,6 +240,8 @@ nyx: управление Quickshell и системой
   nyx restore                  разложить конфиги из репозитория
   nyx update                   подтянуть репозиторий и применить
   nyx pkgs                     обновить списки пакетов
+  nyx iriswall                 установить или обновить iriswall (cargo)
+  nyx ski                      установить или обновить файловый менеджер Ski
 EOF
 }
 
@@ -262,5 +264,7 @@ case "${1:-help}" in
     update)  cmd_update ;;
     sync)    shift; cmd_sync "$@" ;;
     pkgs)    dump_packages ;;
+    iriswall) install_iriswall ;;
+    ski)     install_ski update ;;
     help|-h|--help|*) cmd_help ;;
 esac

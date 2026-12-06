@@ -140,6 +140,8 @@ cmd_install() {
         restore_configs
     fi
 
+    install_iriswall
+    install_ski
     step "Сервисы"
     enable_services
 
@@ -263,5 +265,126 @@ setup_starship() {
     else
         printf '\n# starship\n%s\n' "$line" >> "$rc"
         ok "starship подключён в $(basename "$rc")"
+    fi
+}
+
+# ---------- iriswall ----------
+
+IRISWALL_REPO="https://github.com/Sa1ler/iriswall.git"
+IRISWALL_SRC="${XDG_CACHE_HOME:-$HOME/.cache}/nyx/iriswall"
+
+# Ставит или обновляет iriswall. Ошибка сборки не прерывает общую установку.
+install_iriswall() {
+    [ "${NYX_NO_IRISWALL:-0}" = 1 ] && return 0
+    step "iriswall"
+
+    command -v cargo >/dev/null \
+        || run "rust (cargo)" sudo pacman -S --needed --noconfirm rust \
+        || { warn "не удалось поставить rust, iriswall пропущен"; return 0; }
+
+    mkdir -p "$(dirname "$IRISWALL_SRC")"
+    if [ -d "$IRISWALL_SRC/.git" ]; then
+        local before after
+        before=$(git -C "$IRISWALL_SRC" rev-parse HEAD)
+        run "обновляю исходники" git -C "$IRISWALL_SRC" pull --ff-only \
+            || { warn "git pull не удался, iriswall пропущен"; return 0; }
+        after=$(git -C "$IRISWALL_SRC" rev-parse HEAD)
+        if [ "$before" = "$after" ] && [ -x "$HOME/.local/bin/iriswall" ]; then
+            ok "iriswall актуален"
+            return 0
+        fi
+    else
+        run "клонирую iriswall" git clone --depth 1 "$IRISWALL_REPO" "$IRISWALL_SRC" \
+            || { warn "клонирование не удалось, iriswall пропущен"; return 0; }
+    fi
+
+    run "сборка iriswall (cargo, это может занять пару минут)" \
+        cargo install --path "$IRISWALL_SRC" --root "$HOME/.local" --force \
+        || { warn "сборка не удалась, подробности в $NYX_LOG"; return 0; }
+
+    if [ -x "$HOME/.local/bin/iriswall" ]; then
+        ok "iriswall → ~/.local/bin/iriswall"
+    else
+        warn "сборка прошла, но бинарника ~/.local/bin/iriswall нет: проверь имя бинарника в Cargo.toml"
+    fi
+}
+
+# ---------- Ski (файловый менеджер) ----------
+
+SKI_REPO="https://github.com/ilyamiro/Ski.git"
+SKI_API="https://api.github.com/repos/ilyamiro/Ski/releases/latest"
+SKI_SRC="${XDG_CACHE_HOME:-$HOME/.cache}/nyx/ski"
+
+# Готовый релиз: скачать, сверить SHA256SUMS, распаковать в / (как в README)
+ski_from_release() {
+    local meta url sums tmp want have
+    meta=$(curl -fsSL "$SKI_API" 2>>"$NYX_LOG") || return 1
+    url=$(jq -r '[.assets[]?.browser_download_url | select(test("x86_64-linux\\.tar\\.gz$"))][0] // empty' <<<"$meta")
+    sums=$(jq -r '[.assets[]?.browser_download_url | select(test("SHA256SUMS$"))][0] // empty' <<<"$meta")
+    [ -n "$url" ] || return 1
+
+    tmp=$(mktemp -d)
+    run "скачиваю релиз Ski" curl -fsSL -o "$tmp/ski.tar.gz" "$url" || { rm -rf "$tmp"; return 1; }
+
+    if [ -n "$sums" ]; then
+        curl -fsSL -o "$tmp/SHA256SUMS" "$sums" >>"$NYX_LOG" 2>&1 || { rm -rf "$tmp"; return 1; }
+        have=$(sha256sum "$tmp/ski.tar.gz" | cut -d' ' -f1)
+        if ! grep -q "$have" "$tmp/SHA256SUMS"; then
+            err "контрольная сумма релиза не совпала, установка из релиза отменена"
+            rm -rf "$tmp"; return 1
+        fi
+        ok "контрольная сумма совпала"
+    else
+        warn "в релизе нет SHA256SUMS, сумму проверить нельзя"
+    fi
+
+    run "распаковываю в /usr" sudo tar -xzf "$tmp/ski.tar.gz" -C / || { rm -rf "$tmp"; return 1; }
+    rm -rf "$tmp"
+}
+
+# Запасной путь: сборка из исходников + ярлык и иконка (как в README)
+ski_from_source() {
+    command -v cargo >/dev/null \
+        || run "rust (cargo)" sudo pacman -S --needed --noconfirm rust || return 1
+    mkdir -p "$(dirname "$SKI_SRC")"
+    if [ -d "$SKI_SRC/.git" ]; then
+        run "обновляю исходники Ski" git -C "$SKI_SRC" pull --ff-only || return 1
+    else
+        run "клонирую Ski" git clone --depth 1 "$SKI_REPO" "$SKI_SRC" || return 1
+    fi
+    run "сборка Ski (cargo, пару минут)" \
+        cargo install --path "$SKI_SRC" --root "$HOME/.local" --locked --force || return 1
+    install -Dm644 "$SKI_SRC/assets/ski.desktop" "$HOME/.local/share/applications/ski.desktop"
+    install -Dm644 "$SKI_SRC/assets/logo.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/ski.svg"
+}
+
+# install_ski [update]   без аргумента пропускает установку, если Ski уже есть
+install_ski() {
+    [ "${NYX_NO_SKI:-0}" = 1 ] && return 0
+    step "Ski"
+
+    if command -v ski >/dev/null && [ "${1:-}" != "update" ]; then
+        ok "Ski уже установлен"
+        return 0
+    fi
+
+    # библиотеки из README + polkit (Open as administrator) + архивы
+    run "библиотеки Ski" sudo pacman -S --needed --noconfirm \
+        wayland libxkbcommon libxkbcommon-x11 libx11 libxcursor libxi libxrandr libglvnd \
+        xdg-utils polkit curl jq tar xz bzip2 zstd \
+        || { warn "не удалось поставить библиотеки Ski, пропускаю"; return 0; }
+    # распаковка .7z/.rar/.iso: пакет называется то 7zip, то p7zip
+    run "7z для архивов" bash -c 'sudo pacman -S --needed --noconfirm 7zip || sudo pacman -S --needed --noconfirm p7zip' \
+        || warn "7z не поставился: .7z и .rar в Ski работать не будут"
+
+    ski_from_release || {
+        warn "релиз недоступен, собираю из исходников"
+        ski_from_source || { warn "Ski не установлен, подробности в $NYX_LOG"; return 0; }
+    }
+
+    if command -v ski >/dev/null || [ -x "$HOME/.local/bin/ski" ]; then
+        ok "Ski установлен"
+    else
+        warn "установка прошла, но команды ski не видно: проверь PATH"
     fi
 }
