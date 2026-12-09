@@ -6,6 +6,9 @@ Item {
 
     property var theme: null
 
+    // Клик по индикатору: остров открывает панель Wi-Fi
+    signal clicked()
+
     // Первое Wi-Fi устройство
     readonly property var wifiDevice: {
         var devs = Networking.devices.values
@@ -52,5 +55,12 @@ Item {
                 opacity: isActive ? 1.0 : 0.3
             }
         }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        anchors.margins: -8
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.clicked()
     }
 }

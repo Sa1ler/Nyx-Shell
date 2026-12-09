@@ -33,6 +33,8 @@ PanelWindow {
     readonly property int modeVolume: 4
     readonly property int modeBrightness: 5
     readonly property int modeWallpaper: 6
+    readonly property int modeWifi: 7
+    readonly property int modeBluetooth: 8
 
     property int currentMode: modeNone
     readonly property bool anyModeActive: currentMode !== modeNone
@@ -47,7 +49,9 @@ PanelWindow {
         [250, 76],                     // screenshot
         [260, 52],                     // volume
         [260, 52],                     // brightness
-        [580, 280]                     // wallpaper
+        [580, 280],                    // wallpaper
+        [400, 420],                    // wifi
+        [400, 420]                     // bluetooth
     ]
 
     readonly property int targetWidth: sizes[currentMode][0]
@@ -85,7 +89,9 @@ PanelWindow {
         theme: modeTheme,
         launcher: modeLauncher,
         screenshot: modeScreenshot,
-        wallpaper: modeWallpaper
+        wallpaper: modeWallpaper,
+        wifi: modeWifi,
+        bluetooth: modeBluetooth
     })
     function toggleByName(name) { if (name in modeByName) setMode(modeByName[name]) }
     function closeByName(name)  { if (name in modeByName) closeMode(modeByName[name]) }
@@ -251,6 +257,7 @@ PanelWindow {
                     WifiIndicator {
                         anchors.verticalCenter: parent.verticalCenter
                         theme: root.theme
+                        onClicked: root.setMode(root.modeWifi)
                     }
                     BatteryIndicator {
                         anchors.verticalCenter: parent.verticalCenter
@@ -312,6 +319,34 @@ PanelWindow {
                     theme: root.theme
                     soundManager: root.soundManager
                     active: root.currentMode === root.modeScreenshot
+                    enabled: active
+                    onClose: root.currentMode = root.modeNone
+                }
+            }
+
+            FadeLoader {
+                anchors.fill: parent
+                anchors.margins: 12
+                shown: root.currentMode === root.modeWifi
+                sourceComponent: WifiPopupV2 {
+                    anchors.fill: parent
+                    theme: root.theme
+                    soundManager: root.soundManager
+                    active: root.currentMode === root.modeWifi
+                    enabled: active
+                    onClose: root.currentMode = root.modeNone
+                }
+            }
+
+            FadeLoader {
+                anchors.fill: parent
+                anchors.margins: 12
+                shown: root.currentMode === root.modeBluetooth
+                sourceComponent: BluetoothPopup {
+                    anchors.fill: parent
+                    theme: root.theme
+                    soundManager: root.soundManager
+                    active: root.currentMode === root.modeBluetooth
                     enabled: active
                     onClose: root.currentMode = root.modeNone
                 }

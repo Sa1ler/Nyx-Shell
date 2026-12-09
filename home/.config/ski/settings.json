@@ -19,18 +19,18 @@
     "Modified"
   ],
   "column_widths": [
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-    0.0
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
   ],
   "start_location": "Launch",
   "start_path": null,
-  "last_dir": "/home/graff/Загрузки",
+  "last_dir": "/home/graff",
   "session_tabs": [
-    "/home/graff/Загрузки"
+    "/home/graff"
   ],
   "session_active": 0,
   "single_click_open": false,
@@ -44,7 +44,7 @@
   "type_to_filter": false,
   "type_ahead": true,
   "swipe_navigation": false,
-  "scroll_speed": 1.0,
+  "scroll_speed": 1,
   "plugins": {
     "git": true,
     "quick_look": true,

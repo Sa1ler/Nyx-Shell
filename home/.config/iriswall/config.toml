@@ -4,7 +4,7 @@
 # Папка с обоями (jpg, png, webp, bmp, gif; без вложенных папок)
 dir = "~/.config/hypr/walls"
 
-effect = "zoom"
+effect = "sweep"
 effects = ["iris", "sweep", "ripple", "mosaic", "zoom", "ink"]
 
 # Текущие обои. Демон сам обновляет эту строку при каждой смене.

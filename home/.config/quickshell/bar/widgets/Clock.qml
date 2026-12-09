@@ -22,7 +22,7 @@ Item {
         text: Qt.formatTime(clock.date, "hh:mm")
         color: root.theme && root.theme.colors ? root.theme.colors.text : "#FFFFFF"
         font.pixelSize: 17
-        font.weight: Font.Black
+        font.weight: Font.Bold
         font.family: "Inter"
     }
 }

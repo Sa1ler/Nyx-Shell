@@ -1,4 +1,5 @@
 happ-desktop-bin
 quickshell-git
+teams-for-linux-bin
 visual-studio-code-bin
 wl-gammarelay-rs

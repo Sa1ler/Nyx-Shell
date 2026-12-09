@@ -1,3 +1,4 @@
+7zip
 base
 blueman
 bluez-utils
@@ -19,6 +20,8 @@ hyprlock
 hyprshot
 intel-gpu-tools
 intel-ucode
+inter-font
+libreoffice-fresh
 mesa-utils
 meson
 neovim
