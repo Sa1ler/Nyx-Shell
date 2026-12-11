@@ -13,6 +13,7 @@ QS_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
 SETTINGS="$QS_DIR/settings.json"
 THEMES_DIR="$QS_DIR/themes"
 IPC_BAR="bar"          # шелл, в котором живёт IpcHandler "topbar"
+IPC_CC="controlcenter" # шелл центра управления (IpcHandler "controlcenter")
 
 # ---------- утилиты ----------
 
@@ -153,9 +154,25 @@ cmd_ipc() {
     qs -c "$sh" ipc call "$@"
 }
 
-# быстрые режимы острова: nyx toggle launcher|theme|wallpaper|screenshot|wifi
-cmd_toggle() { qs -c "$IPC_BAR" ipc call topbar toggle "${1:?режим: launcher theme wallpaper screenshot wifi}"; }
-cmd_close()  { qs -c "$IPC_BAR" ipc call topbar close  "${1:?режим}"; }
+# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|panel
+cmd_toggle() {
+    local m="${1:?режим: launcher theme wallpaper screenshot wifi panel}"
+    if [ "$m" = panel ]; then
+        is_running "$IPC_CC" || cmd_start "$IPC_CC"
+        qs -c "$IPC_CC" ipc call controlcenter toggle panel
+    else
+        qs -c "$IPC_BAR" ipc call topbar toggle "$m"
+    fi
+}
+
+cmd_close() {
+    local m="${1:?режим}"
+    if [ "$m" = panel ]; then
+        qs -c "$IPC_CC" ipc call controlcenter close panel
+    else
+        qs -c "$IPC_BAR" ipc call topbar close "$m"
+    fi
+}
 
 # nyx theme            -> текущая и список
 # nyx theme <имя>      -> применить (SettingsManager подхватит файл сам)
@@ -225,7 +242,7 @@ nyx: управление Quickshell и системой
   nyx log <шелл>               логи шелла
   nyx ipc [шелл] <target> <функция> [арг]   вызов IPC (без аргументов: список)
 
-  nyx toggle <launcher|theme|wallpaper|screenshot|wifi>   открыть/закрыть панель острова
+  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|panel>   открыть/закрыть панель острова
   nyx close  <режим>
 
   nyx theme [имя]              показать или сменить тему
