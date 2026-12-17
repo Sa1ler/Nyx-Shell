@@ -242,7 +242,7 @@ nyx: управление Quickshell и системой
   nyx log <шелл>               логи шелла
   nyx ipc [шелл] <target> <функция> [арг]   вызов IPC (без аргументов: список)
 
-  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|panel>   открыть/закрыть панель острова
+  nyx toggle <launcher|theme|wallpaper|screenshot|wifi>   открыть/закрыть панель острова
   nyx close  <режим>
 
   nyx theme [имя]              показать или сменить тему

@@ -23,11 +23,8 @@ hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("nyx toggle theme"))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd("nyx toggle launcher"))
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("nyx toggle wallpaper"))
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("nyx toggle bluetooth"))
-hl.bind(mainMod .. " + P", hl.dsp.exec_cmd("qs -c controlcenter ipc call controlcenter toggle panel"))
-hl.bind(mainMod .. " + X", hl.dsp.exec_cmd(vpn))
 hl.bind(mainMod .. " + C", hl.dsp.window.close())
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("hyprlock"))
-hl.bind(mainMod .. " + O", hl.dsp.exec_cmd("grim - | wl-copy"))
 hl.bind("F10", hl.dsp.exec_cmd("nyx toggle screenshot"))
 
 -- ----------------------------------------------------------------------------

@@ -43,6 +43,7 @@ sysstat
 telegram-desktop
 thunar
 tree
+tree-sitter-cli
 unzip
 uwsm
 wev
