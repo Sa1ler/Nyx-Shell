@@ -31,7 +31,7 @@
   "icon_style": "Winter",
   "keybinds": {},
   "language": "system",
-  "last_dir": "/home/graff/.config/hypr/walls",
+  "last_dir": "/home/graff/Загрузки",
   "opacity": 100,
   "open_in_new_window": false,
   "plugins": {
@@ -48,10 +48,10 @@
   "scroll_speed": 1,
   "search_case": false,
   "search_contents": false,
-  "search_scope": "Everywhere",
+  "search_scope": "ThisFolder",
   "session_active": 0,
   "session_tabs": [
-    "/home/graff/.config/hypr/walls"
+    "/home/graff/Загрузки"
   ],
   "show_all_partitions": true,
   "show_extensions": true,
@@ -69,7 +69,7 @@
   "swipe_navigation": false,
   "templates_dir": null,
   "terminal": "ghostty",
-  "theme": "custom:golden",
+  "theme": "custom:year",
   "type_ahead": true,
   "type_to_filter": false,
   "view_mode": "List",

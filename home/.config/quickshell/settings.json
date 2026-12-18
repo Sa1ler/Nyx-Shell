@@ -1,21 +1,21 @@
 {
   "theme": {
-    "current": "golden"
+    "current": "year"
   },
   "launcher": {
     "maxResults": 20,
     "searchDebounce": 100,
     "showIcons": true,
     "usageRanks": {
-      "Firefox": 64,
+      "Firefox": 65,
       "Files": 8,
       "Terminal": 23,
       "Telegram": 12,
-      "Happ": 45,
+      "Happ": 46,
       "Bluetooth Manager": 1,
       "btop++": 1,
       "Ski": 4,
-      "Visual Studio Code": 18,
+      "Visual Studio Code": 19,
       "About Xfce": 1,
       "CMake": 2,
       "OBS Studio": 2,

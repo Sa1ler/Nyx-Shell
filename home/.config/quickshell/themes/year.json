@@ -1,16 +1,16 @@
 {
-    "name": "New Year",
+    "name": "New Year Light",
     "colors": {
-        "background": "#0A0E1A",
-        "surface": "#111827",
-        "surfaceHover": "#1A2436",
-        "surfaceSelected": "#243147",
-        "accent": "#E63946",
-        "text": "#F1F5F9",
-        "textSecondary": "#94A3B8",
-        "textDisabled": "#475569",
-        "textSelected": "#0A0E1A",
-        "border": "#1A2436",
-        "separator": "#111827"
+        "background": "#F4F8FD",
+        "surface": "#FFFFFF",
+        "surfaceHover": "#E8F1FB",
+        "surfaceSelected": "#D6E6F7",
+        "accent": "#1E6FD9",
+        "text": "#1E6FD9",
+        "textSecondary": "#5A7290",
+        "textDisabled": "#A3B8CE",
+        "textSelected": "#FFFFFF",
+        "border": "#D3E1F0",
+        "separator": "#E8F1FB"
     }
 }

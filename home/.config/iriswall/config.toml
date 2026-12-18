@@ -9,7 +9,7 @@ effects = ["iris", "sweep", "ripple", "mosaic", "zoom", "ink"]
 
 # Текущие обои. Демон сам обновляет эту строку при каждой смене.
 # Можно поменять руками и выполнить `iriswall reload`.
-current = "/home/graff/.config/hypr/walls/park_autumn_trees.jpg"
+current = "/home/graff/.config/hypr/walls/snowy-peace.png"
 
 # fill — заполнить экран с обрезкой, fit — вписать целиком (поля цвета background)
 mode = "fill"
