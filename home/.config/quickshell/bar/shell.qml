@@ -23,6 +23,11 @@ ShellRoot {
         // единая точка входа: nyx toggle theme / nyx close theme
         function toggle(mode: string): void { island.toggleByName(mode) }
         function close(mode: string): void  { island.closeByName(mode) }
+
+        // зимний режим: состояние лежит в файле, его пишет `nyx winter`;
+        // winterSync просто просит остров перечитать файл
+        function winterSync(): void { island.reloadWinter() }
+        function winter(): string   { return island.winterMode ? "on" : "off" }
     }
 
     DynamicIsland {

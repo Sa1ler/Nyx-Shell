@@ -4,6 +4,7 @@ blueman
 bluez-utils
 brightnessctl
 cava
+chromium
 dolphin
 dunst
 fastfetch

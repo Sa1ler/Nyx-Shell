@@ -7,24 +7,25 @@
     "searchDebounce": 100,
     "showIcons": true,
     "usageRanks": {
-      "Firefox": 65,
+      "Firefox": 69,
       "Files": 8,
       "Terminal": 23,
-      "Telegram": 12,
-      "Happ": 46,
+      "Telegram": 14,
+      "Happ": 50,
       "Bluetooth Manager": 1,
       "btop++": 1,
       "Ski": 4,
-      "Visual Studio Code": 20,
+      "Visual Studio Code": 22,
       "About Xfce": 1,
       "CMake": 2,
-      "OBS Studio": 2,
+      "OBS Studio": 4,
       "Teams for Linux": 5,
       "ONLYOFFICE": 2,
       "LibreOffice": 1,
       "LibreOffice Base": 1,
       "LibreOffice Writer": 2,
-      "Сведения о Xfce": 1
+      "Сведения о Xfce": 1,
+      "Chromium": 5
     }
   },
   "settings": {

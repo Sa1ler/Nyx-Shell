@@ -16,6 +16,10 @@ IPC_BAR="bar"          # шелл, в котором живёт IpcHandler "topb
 IPC_CC="controlcenter" # шелл центра управления (IpcHandler "controlcenter")
 IPC_SNOW="snow"        # шелл снегопада (IpcHandler "snow")
 
+# Файл зимнего режима: его пишет nyx, остров следит за ним и восстанавливает
+# украшения после перезапуска Quickshell или системы
+WINTER_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/nyx/winter"
+
 # ---------- утилиты ----------
 
 shells() {            # имена всех папок с shell.qml
@@ -102,6 +106,7 @@ cmd_status() {
         jq -r '"тема: \(.theme.current)   dnd: \(.notifications.dnd)   ночной режим: \(.display.nightMode)   звуки: \(.settings.soundEffects) (\(.settings.soundVolume)%)"' "$SETTINGS" 2>/dev/null \
             | sed 's/true/вкл/g; s/false/выкл/g'
     fi
+    echo "зима: $(winter_state | sed 's/^on$/вкл/; s/^off$/выкл/')"
     echo
 
     printf '%s%-14s %-9s %-7s %-8s %5s %8s %8s %4s %4s %4s%s\n' "$C_DIM" \
@@ -160,10 +165,12 @@ cmd_ipc() {
     qs -c "$sh" ipc call "$@"
 }
 
-# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel
+# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel|winter
 cmd_toggle() {
-    local m="${1:?режим: launcher theme wallpaper screenshot wifi bluetooth power panel}"
-    if [ "$m" = panel ]; then
+    local m="${1:?режим: launcher theme wallpaper screenshot wifi bluetooth power panel winter}"
+    if [ "$m" = winter ]; then
+        cmd_winter toggle
+    elif [ "$m" = panel ]; then
         is_running "$IPC_CC" || cmd_start "$IPC_CC"
         qs -c "$IPC_CC" ipc call controlcenter toggle panel
     else
@@ -173,11 +180,75 @@ cmd_toggle() {
 
 cmd_close() {
     local m="${1:?режим}"
-    if [ "$m" = panel ]; then
+    if [ "$m" = winter ]; then
+        cmd_winter off
+    elif [ "$m" = panel ]; then
         qs -c "$IPC_CC" ipc call controlcenter close panel
     else
         qs -c "$IPC_BAR" ipc call topbar close "$m"
     fi
+}
+
+# ---------- зимний режим: украшения острова + снегопад ----------
+
+winter_state() {      # on | off (по файлу состояния)
+    if [ "$(cat "$WINTER_FILE" 2>/dev/null)" = on ]; then echo on; else echo off; fi
+}
+
+winter_snow_off_quiet() {   # выключить снег; если шелл не запущен, поправить конфиг
+    if is_running "$IPC_SNOW"; then
+        qs -c "$IPC_SNOW" ipc call snow off >/dev/null 2>&1
+        return 0
+    fi
+    local cfg="$QS_DIR/$IPC_SNOW/config.json" tmp
+    if [ -f "$cfg" ] && command -v jq >/dev/null; then
+        tmp=$(mktemp "$cfg.XXXXXX") \
+            && jq 'if has("active") then .active = false else . end' "$cfg" > "$tmp" \
+            && mv "$tmp" "$cfg" || rm -f "$tmp"
+    fi
+    return 0
+}
+
+# nyx winter [on|off|toggle|status]   (без аргумента: переключить)
+# Одна команда включает и украшения острова, и снегопад. Состояние хранится
+# в файле, поэтому переживает перезапуск Quickshell и перезагрузку системы.
+cmd_winter() {
+    local want="${1:-toggle}" cur
+    cur=$(winter_state)
+
+    case "$want" in
+        on|off) ;;
+        toggle) if [ "$cur" = on ]; then want=off; else want=on; fi ;;
+        status)
+            echo "зима: $cur"
+            if command -v jq >/dev/null && [ -d "$QS_DIR/$IPC_SNOW" ]; then snow_show; fi
+            return 0 ;;
+        *) echo "использование: nyx winter [on|off|toggle|status]" >&2; return 1 ;;
+    esac
+
+    # снег поднимаем первым (ждём IPC), чтобы дальше всё сработало одновременно
+    if [ "$want" = on ]; then
+        snow_up || echo "снег не запустился: включаю только украшения (nyx log $IPC_SNOW)" >&2
+    fi
+
+    # украшения острова: пишем файл (остров следит за ним) и подталкиваем по IPC
+    mkdir -p "$(dirname "$WINTER_FILE")"
+    printf '%s\n' "$want" > "$WINTER_FILE"      # без mv: watcher не теряет inode
+    if is_running "$IPC_BAR"; then
+        qs -c "$IPC_BAR" ipc call topbar winterSync >/dev/null 2>&1
+    fi
+
+    # снегопад
+    if [ "$want" = on ]; then
+        if is_running "$IPC_SNOW"; then
+            qs -c "$IPC_SNOW" ipc call snow on >/dev/null 2>&1
+        fi
+        echo "зима: вкл (украшения + снег)"
+    else
+        winter_snow_off_quiet
+        echo "зима: выкл"
+    fi
+    return 0
 }
 
 # ---------- снегопад ----------
@@ -340,8 +411,11 @@ nyx: управление Quickshell и системой
   nyx log <шелл>               логи шелла
   nyx ipc [шелл] <target> <функция> [арг]   вызов IPC (без аргументов: список)
 
-  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power>   открыть/закрыть панель острова
+  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|winter>   открыть/закрыть панель острова
   nyx close  <режим>
+
+  nyx winter [on|off|toggle|status]   зима одной командой: украшения острова + снегопад
+                                      (запоминается между перезапусками)
 
   nyx snow [on|off|toggle]     снегопад: включить/выключить (сам запустится)
   nyx snow <ключ> <значение>   intensity speed size wind turbulence opacity
@@ -375,6 +449,7 @@ case "${1:-help}" in
     ipc)    shift; cmd_ipc    "$@" ;;
     toggle) shift; cmd_toggle "$@" ;;
     close)  shift; cmd_close  "$@" ;;
+    winter) shift; cmd_winter "$@" ;;
     snow)   shift; cmd_snow   "$@" ;;
     theme)  shift; cmd_theme  "$@" ;;
     dnd)    shift; cmd_dnd    "$@" ;;

@@ -31,7 +31,7 @@
   "icon_style": "Winter",
   "keybinds": {},
   "language": "system",
-  "last_dir": "/home/graff/Загрузки",
+  "last_dir": "/home/graff/.config/quickshell/core",
   "opacity": 100,
   "open_in_new_window": false,
   "plugins": {
@@ -51,7 +51,7 @@
   "search_scope": "ThisFolder",
   "session_active": 0,
   "session_tabs": [
-    "/home/graff/Загрузки"
+    "/home/graff/.config/quickshell/core"
   ],
   "show_all_partitions": true,
   "show_extensions": true,

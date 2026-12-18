@@ -1,35 +1,31 @@
 import QtQuick
 import QtQuick.Shapes
 
-// Зимнее оформление острова: гирлянда по верхней кромке и шапка Санты слева.
+// Зимнее оформление острова:
+//  - маленькая гирлянда по верхней кромке
+//  - крошечные ёлочные игрушки, висящие под островом
+//  - иней и мерцающие искорки на боковых стенках (форма острова не меняется)
 // Ставится поверх контента острова и растягивается вместе с ним.
 Item {
     id: root
 
     property bool active: false
     property real earRadius: 12
+    // Радиус нижних углов острова (передаётся из DynamicIsland: root.animRadius)
+    property real cornerRadius: 14
+
+    // Реальный радиус углов с теми же ограничениями, что и в форме выреза
+    readonly property real bodyR:
+        Math.max(0, Math.min(cornerRadius, height - earRadius, (width - 2 * earRadius) / 2))
+    // Длина вертикальной стенки (между ухом и скруглением)
+    readonly property real wallSpan: Math.max(0, height - earRadius - bodyR)
 
     visible: opacity > 0
     opacity: active ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.OutQuad } }
 
-    // ===== Параметры гирлянды =====
-    // Количество провисаний и лампочек постоянно, поэтому при смене размера
-    // острова гирлянда плавно растягивается, а не перестраивается
-    readonly property int swags: 6
-    readonly property int perSwag: 3
-    readonly property real wireY: 1
-    readonly property real sag: 3
-
-    // Гирлянда начинается правее шапки и заканчивается у правого уха
-    readonly property real x0: earRadius + 8
-    readonly property real x1: width - earRadius - 5
-    readonly property real swagW: Math.max(1, (x1 - x0) / swags)
-
-    readonly property var palette: ["#3D8BFF", "#FF3B4E", "#2ED573"]   // синий, красный, зелёный
-
-    // Одна общая фаза: цвета по очереди мягко разгораются и затухают
-    property real phase: 0
+    // ===== Общие фазы анимаций =====
+    property real phase: 0      // мерцание лампочек и искорок
     NumberAnimation on phase {
         from: 0; to: 1
         duration: 3000
@@ -37,7 +33,26 @@ Item {
         running: root.visible
     }
 
-    // Провод: цепочка парабол от x0 до x1
+    property real sway: 0       // покачивание игрушек
+    NumberAnimation on sway {
+        from: 0; to: 1
+        duration: 6000
+        loops: Animation.Infinite
+        running: root.visible
+    }
+
+    // ===== Параметры гирлянды (мелкая) =====
+    readonly property int swags: 7
+    readonly property int perSwag: 2
+    readonly property real wireY: 0.8
+    readonly property real sag: 2
+
+    readonly property real x0: earRadius + 5
+    readonly property real x1: width - earRadius - 5
+    readonly property real swagW: Math.max(1, (x1 - x0) / swags)
+
+    readonly property var palette: ["#3D8BFF", "#FF3B4E", "#2ED573", "#FFC24A"]
+
     readonly property string wireSvg: {
         var s = "M " + x0 + " " + wireY
         for (var i = 0; i < swags; i++) {
@@ -48,14 +63,26 @@ Item {
         return s
     }
 
-    // ===== Гирлянда =====
+    // Искорка-блик (маленький четырёхлучевой крестик)
+    component Sparkle: Item {
+        property real level: 0
+        width: 0
+        height: 0
+        opacity: level
+        scale: 0.5 + 0.5 * level
+
+        Rectangle { x: -4; y: -4; width: 8; height: 8; radius: 4; color: "#9FD4FF"; opacity: 0.18 }
+        Rectangle { x: -3; y: -0.5; width: 6; height: 1; radius: 0.5; color: "#E3F4FF" }
+        Rectangle { x: -0.5; y: -3; width: 1; height: 6; radius: 0.5; color: "#E3F4FF" }
+    }
+
+    // ===== Гирлянда сверху =====
     Item {
         id: garland
         width: root.width
-        height: 14
+        height: 9
 
-        // Появляется, выезжая сверху
-        y: root.active ? 0 : -14
+        y: root.active ? 0 : -9
         Behavior on y { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
 
         Shape {
@@ -65,7 +92,7 @@ Item {
 
             ShapePath {
                 strokeColor: "#3C7A58"
-                strokeWidth: 1.2
+                strokeWidth: 1
                 fillColor: "transparent"
                 capStyle: ShapePath.RoundCap
 
@@ -83,44 +110,43 @@ Item {
 
                 readonly property int swagIndex: Math.floor(index / root.perSwag)
                 readonly property real t: ((index % root.perSwag) + 1) / (root.perSwag + 1)
-                readonly property color tint: root.palette[index % 3]
+                readonly property color tint: root.palette[index % 4]
                 readonly property real glow:
-                    0.55 + 0.45 * (0.5 + 0.5 * Math.sin(2 * Math.PI * root.phase + (index % 3) * 2.0944))
+                    0.55 + 0.45 * (0.5 + 0.5 * Math.sin(2 * Math.PI * root.phase + (index % 4) * Math.PI / 2))
 
-                // Лампочка висит на проводе: y считаем по той же параболе
                 x: root.x0 + (swagIndex + t) * root.swagW
                 y: root.wireY + 4 * root.sag * t * (1 - t)
 
-                // Свечение вокруг
+                // Свечение
                 Rectangle {
-                    x: -7; y: -3
-                    width: 14; height: 14
-                    radius: 7
-                    color: Qt.rgba(bulb.tint.r, bulb.tint.g, bulb.tint.b, 0.20 * bulb.glow)
+                    x: -5; y: -2
+                    width: 10; height: 10
+                    radius: 5
+                    color: Qt.rgba(bulb.tint.r, bulb.tint.g, bulb.tint.b, 0.18 * bulb.glow)
                 }
 
                 // Цоколь
                 Rectangle {
-                    x: -1.3; y: 0
-                    width: 2.6; height: 1.8
-                    radius: 0.6
+                    x: -1; y: 0
+                    width: 2; height: 1.4
+                    radius: 0.4
                     color: "#3A4A40"
                 }
 
                 // Колба
                 Rectangle {
-                    x: -2.2; y: 1.4
-                    width: 4.4; height: 5.4
-                    radius: 2.2
+                    x: -1.7; y: 1.1
+                    width: 3.4; height: 4.2
+                    radius: 1.7
                     color: bulb.tint
                     opacity: 0.55 + 0.45 * bulb.glow
                 }
 
                 // Блик
                 Rectangle {
-                    x: -1.4; y: 2.2
-                    width: 1.2; height: 1.6
-                    radius: 0.6
+                    x: -1; y: 1.7
+                    width: 0.8; height: 1.1
+                    radius: 0.4
                     color: "#FFFFFF"
                     opacity: 0.55 * bulb.glow
                 }
@@ -128,127 +154,119 @@ Item {
         }
     }
 
-    // ===== Шапка Санты на левом краю =====
-    // Шапка лежит набок: меховая кайма на самом краю острова,
-    // колпак свисает влево и вниз, на кончике помпон
-    Canvas {
-        id: hat
-        width: 66
-        height: 64
-        x: -52          // кайма (x = 51..64 в канвасе) ложится на левый край острова
-        y: root.active ? 0 : -40
+    // ===== Боковые стороны: тонкий иней вдоль стенок =====
+    Repeater {
+        model: 2
 
-        transformOrigin: Item.TopRight
-        Behavior on y { NumberAnimation { duration: 700; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
+        delegate: Rectangle {
+            required property int index
 
-        // Лёгкое покачивание вокруг каймы
-        SequentialAnimation {
-            running: root.visible
-            loops: Animation.Infinite
-            NumberAnimation { target: hat; property: "rotation"; from: -1.5; to: 1.5; duration: 2600; easing.type: Easing.InOutSine }
-            NumberAnimation { target: hat; property: "rotation"; from: 1.5; to: -1.5; duration: 2600; easing.type: Easing.InOutSine }
+            x: index === 0 ? root.earRadius + 1 : root.width - root.earRadius - 2.5
+            y: root.earRadius
+            width: 1.5
+            height: root.wallSpan
+            visible: height > 2
+
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#66A9D4F0" }
+                GradientStop { position: 1.0; color: "#00A9D4F0" }
+            }
         }
+    }
 
-        Component.onCompleted: requestPaint()
-        onAvailableChanged: requestPaint()
-        onVisibleChanged: if (visible) requestPaint()
+    // ===== Боковые стороны: мерцающие искорки на кромке =====
+    Repeater {
+        model: 6
 
-        onPaint: {
-            var ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
+        delegate: Sparkle {
+            required property int index
 
-            var TAU = Math.PI * 2
+            readonly property bool rightSide: index % 2 === 1
+            readonly property int k: Math.floor(index / 2)
+            readonly property real frac: [0.5, 0.2, 0.8][k]
+            readonly property real minSpan: [0, 40, 40][k]
 
-            // Тень под шапкой, чтобы она читалась на любых обоях
-            ctx.shadowColor = "rgba(0, 0, 0, 0.45)"
-            ctx.shadowBlur = 6
-            ctx.shadowOffsetX = 0
-            ctx.shadowOffsetY = 2
+            x: rightSide ? root.width - root.earRadius : root.earRadius
+            y: root.earRadius + root.wallSpan * frac
+            visible: root.wallSpan >= minSpan
 
-            // ----- Колпак -----
-            var red = ctx.createLinearGradient(52, 0, 10, 48)
-            red.addColorStop(0, "#F0485A")
-            red.addColorStop(1, "#B01628")
+            level: Math.pow(Math.max(0, Math.sin(2 * Math.PI * (root.phase + index * 0.17))), 4)
+        }
+    }
 
-            ctx.beginPath()
-            ctx.moveTo(52, 0)
-            ctx.bezierCurveTo(32, 0, 12, 18, 10, 48)
-            ctx.bezierCurveTo(24, 46, 40, 38, 52, 31)
-            ctx.closePath()
-            ctx.fillStyle = red
-            ctx.fill()
+    // ===== Ёлочные игрушки под островом =====
+    readonly property int ornaments: 7
+    readonly property var ornamentColors: ["#E5384B", "#3D8BFF", "#E8C25A", "#2ED573", "#C9D6E4"]
 
-            ctx.shadowColor = "transparent"
+    readonly property real ornX0: earRadius + bodyR + 8
+    readonly property real ornX1: width - earRadius - bodyR - 8
 
-            ctx.lineWidth = 1
-            ctx.strokeStyle = "rgba(90, 0, 14, 0.5)"
-            ctx.stroke()
+    Repeater {
+        model: root.ornaments
 
-            // Складки: светлая и тёмная
-            ctx.lineWidth = 2
-            ctx.lineCap = "round"
-            ctx.strokeStyle = "rgba(255, 255, 255, 0.14)"
-            ctx.beginPath()
-            ctx.moveTo(50, 11)
-            ctx.bezierCurveTo(36, 13, 22, 25, 16, 41)
-            ctx.stroke()
+        delegate: Item {
+            id: orn
 
-            ctx.strokeStyle = "rgba(60, 0, 10, 0.25)"
-            ctx.beginPath()
-            ctx.moveTo(50, 23)
-            ctx.bezierCurveTo(40, 27, 28, 36, 21, 45)
-            ctx.stroke()
+            required property int index
 
-            // ----- Помпон -----
-            ctx.shadowColor = "rgba(0, 0, 0, 0.4)"
-            ctx.shadowBlur = 5
-            ctx.shadowOffsetY = 2
+            readonly property real len: 3 + ((index * 2) % 3) * 2.5       // длина нити
+            readonly property real d: 5.6 + (index % 3) * 0.8             // диаметр шарика
+            readonly property bool drop: index % 4 === 3                  // иногда "капелька"
+            readonly property color tint: root.ornamentColors[index % 5]
 
-            // Пушистый край
-            ctx.fillStyle = "#EAF1FA"
-            for (var k = 0; k < 10; k++) {
-                var a = k / 10 * TAU
-                ctx.beginPath()
-                ctx.arc(9 + 6.8 * Math.cos(a), 53 + 6.8 * Math.sin(a), 2.4, 0, TAU)
-                ctx.fill()
+            x: root.ornX0 + (index + 0.5) / root.ornaments * Math.max(0, root.ornX1 - root.ornX0)
+            y: root.height - 0.5
+            width: 0
+            height: len + d * 1.4
+
+            transformOrigin: Item.Top
+            rotation: 5 * Math.sin(2 * Math.PI * root.sway + index * 0.9)
+
+            // Игрушки по очереди "отвисают" при включении
+            property real appear: root.active ? 1 : 0
+            Behavior on appear {
+                SequentialAnimation {
+                    PauseAnimation { duration: root.active ? 250 + orn.index * 80 : 0 }
+                    NumberAnimation { duration: 550; easing.type: Easing.OutBack; easing.overshoot: 1.6 }
+                }
+            }
+            scale: Math.max(0, appear)
+
+            // Нить
+            Rectangle {
+                x: -0.4; y: 0
+                width: 0.8; height: orn.len
+                color: "#9AAFC2"
+                opacity: 0.7
             }
 
-            ctx.shadowColor = "transparent"
+            // Золотой колпачок
+            Rectangle {
+                x: -1.4; y: orn.len - 0.6
+                width: 2.8; height: 1.6
+                radius: 0.5
+                color: "#D9B45A"
+            }
 
-            var pom = ctx.createRadialGradient(7, 50.5, 1, 9, 53, 8)
-            pom.addColorStop(0, "#FFFFFF")
-            pom.addColorStop(1, "#D3DFEE")
-            ctx.beginPath()
-            ctx.arc(9, 53, 7, 0, TAU)
-            ctx.fillStyle = pom
-            ctx.fill()
+            // Корпус игрушки
+            Rectangle {
+                x: -orn.d / 2
+                y: orn.len + 0.8
+                width: orn.d
+                height: orn.drop ? orn.d * 1.4 : orn.d
+                radius: orn.d / 2
+                color: orn.tint
 
-            // ----- Меховая кайма -----
-            ctx.shadowColor = "rgba(0, 0, 0, 0.4)"
-            ctx.shadowBlur = 5
-            ctx.shadowOffsetY = 2
-
-            var fur = ctx.createLinearGradient(51, 0, 64, 0)
-            fur.addColorStop(0, "#FFFFFF")
-            fur.addColorStop(1, "#D9E4F0")
-
-            ctx.beginPath()
-            ctx.moveTo(51, 0)
-            ctx.lineTo(64, 0)
-            ctx.lineTo(64, 25.5)
-            ctx.arc(57.5, 25.5, 6.5, 0, Math.PI, false)
-            ctx.closePath()
-            ctx.fillStyle = fur
-            ctx.fill()
-
-            ctx.shadowColor = "transparent"
-
-            // Пушистая кромка слева
-            ctx.fillStyle = "#F6FAFF"
-            for (var y = 4; y <= 26; y += 7) {
-                ctx.beginPath()
-                ctx.arc(51, y, 3.4, 0, TAU)
-                ctx.fill()
+                // Блик
+                Rectangle {
+                    x: parent.width * 0.2
+                    y: parent.width * 0.2
+                    width: Math.max(1, parent.width * 0.22)
+                    height: Math.max(1, parent.width * 0.3)
+                    radius: width / 2
+                    color: "#FFFFFF"
+                    opacity: 0.6
+                }
             }
         }
     }

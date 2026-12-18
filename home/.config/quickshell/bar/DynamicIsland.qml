@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 
 import "widgets"
@@ -15,8 +16,24 @@ PanelWindow {
     property bool isHovered: false
 
     // ===== Зимний режим =====
-    // nyx toggle winter  /  nyx close winter
+    // Источник правды: файл состояния, его пишет `nyx winter on|off|toggle`
+    // (та же команда включает и снегопад). Файл переживает перезапуск
+    // Quickshell и перезагрузку системы.
     property bool winterMode: false
+    readonly property string winterStatePath:
+        (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/nyx/winter"
+
+    // Вызывается из IPC (topbar winterSync): принудительно перечитать файл
+    function reloadWinter() { winterFile.reload() }
+
+    FileView {
+        id: winterFile
+        path: root.winterStatePath
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.winterMode = text().trim() === "on"
+        onLoadFailed: root.winterMode = false
+    }
 
     // ===== Параметры острова (фиксированные) =====
     readonly property int islandLength: 220
@@ -93,6 +110,8 @@ PanelWindow {
     Behavior on borderColor { ColorAnimation { duration: 500; easing.type: Easing.OutQuad } }
 
     // ===== Управление режимами =====
+    // Зима сюда намеренно не входит: ею управляет только `nyx winter`
+    // (чтобы остров и снег не расходились).
     function setMode(mode) { currentMode = (currentMode === mode) ? modeNone : mode }
     function closeMode(mode) { if (currentMode === mode) currentMode = modeNone }
 
@@ -107,11 +126,9 @@ PanelWindow {
     })
 
     function toggleByName(name) {
-        if (name === "winter") { winterMode = !winterMode; return }
         if (name in modeByName) setMode(modeByName[name])
     }
     function closeByName(name) {
-        if (name === "winter") { winterMode = false; return }
         if (name in modeByName) closeMode(modeByName[name])
     }
 
@@ -412,6 +429,7 @@ PanelWindow {
             anchors.fill: parent
             active: root.winterMode
             earRadius: root.earRadius
+            cornerRadius: root.animRadius
         }
     }
 
