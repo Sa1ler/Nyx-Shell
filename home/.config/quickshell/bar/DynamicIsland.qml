@@ -14,6 +14,10 @@ PanelWindow {
     property var settingsManager: null
     property bool isHovered: false
 
+    // ===== Зимний режим =====
+    // nyx toggle winter  /  nyx close winter
+    property bool winterMode: false
+
     // ===== Параметры острова (фиксированные) =====
     readonly property int islandLength: 220
     readonly property int islandHeight: 34
@@ -80,8 +84,13 @@ PanelWindow {
     Behavior on animRadius     { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
     Behavior on hoverLift      { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
 
-    readonly property color borderColor:
+    // Рамка: обычная из темы, зимой холодный ледяной оттенок. Цвет меняется плавно
+    readonly property color normalBorderColor:
         theme && theme.colors ? (theme.colors.border || "#2A2A2A") : "#2A2A2A"
+    readonly property color winterBorderColor: "#5B8DB8"
+
+    property color borderColor: winterMode ? winterBorderColor : normalBorderColor
+    Behavior on borderColor { ColorAnimation { duration: 500; easing.type: Easing.OutQuad } }
 
     // ===== Управление режимами =====
     function setMode(mode) { currentMode = (currentMode === mode) ? modeNone : mode }
@@ -96,8 +105,15 @@ PanelWindow {
         bluetooth: modeBluetooth,
         power: modePower
     })
-    function toggleByName(name) { if (name in modeByName) setMode(modeByName[name]) }
-    function closeByName(name)  { if (name in modeByName) closeMode(modeByName[name]) }
+
+    function toggleByName(name) {
+        if (name === "winter") { winterMode = !winterMode; return }
+        if (name in modeByName) setMode(modeByName[name])
+    }
+    function closeByName(name) {
+        if (name === "winter") { winterMode = false; return }
+        if (name in modeByName) closeMode(modeByName[name])
+    }
 
     // ===== Автозакрытие volume/brightness: один таймер на оба =====
     function showAutoHide(mode) {
@@ -389,6 +405,13 @@ PanelWindow {
                 opacity: root.currentMode === root.modeBrightness ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
             }
+        }
+
+        // ===== ЗИМНЕЕ ОФОРМЛЕНИЕ: поверх контента, растягивается вместе с островом =====
+        WinterDecor {
+            anchors.fill: parent
+            active: root.winterMode
+            earRadius: root.earRadius
         }
     }
 
