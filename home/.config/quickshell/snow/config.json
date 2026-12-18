@@ -3,7 +3,7 @@
   "intensity": 50,
   "speed": 1,
   "flakeSize": 1,
-  "wind": 0,
+  "wind": 1,
   "turbulence": 1,
   "flakeOpacity": 0.9
 }
