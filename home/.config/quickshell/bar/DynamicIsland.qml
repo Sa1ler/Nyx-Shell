@@ -35,6 +35,7 @@ PanelWindow {
     readonly property int modeWallpaper: 6
     readonly property int modeWifi: 7
     readonly property int modeBluetooth: 8
+    readonly property int modePower: 9
 
     property int currentMode: modeNone
     readonly property bool anyModeActive: currentMode !== modeNone
@@ -51,7 +52,8 @@ PanelWindow {
         [260, 52],                     // brightness
         [580, 280],                    // wallpaper
         [400, 420],                    // wifi
-        [400, 420]                     // bluetooth
+        [400, 420],                    // bluetooth
+        [460, 200]                     // power
     ]
 
     readonly property int targetWidth: sizes[currentMode][0]
@@ -91,7 +93,8 @@ PanelWindow {
         screenshot: modeScreenshot,
         wallpaper: modeWallpaper,
         wifi: modeWifi,
-        bluetooth: modeBluetooth
+        bluetooth: modeBluetooth,
+        power: modePower
     })
     function toggleByName(name) { if (name in modeByName) setMode(modeByName[name]) }
     function closeByName(name)  { if (name in modeByName) closeMode(modeByName[name]) }
@@ -347,6 +350,20 @@ PanelWindow {
                     theme: root.theme
                     soundManager: root.soundManager
                     active: root.currentMode === root.modeBluetooth
+                    enabled: active
+                    onClose: root.currentMode = root.modeNone
+                }
+            }
+
+            FadeLoader {
+                anchors.fill: parent
+                anchors.margins: 12
+                shown: root.currentMode === root.modePower
+                sourceComponent: PowerMenu {
+                    anchors.fill: parent
+                    theme: root.theme
+                    soundManager: root.soundManager
+                    active: root.currentMode === root.modePower
                     enabled: active
                     onClose: root.currentMode = root.modeNone
                 }

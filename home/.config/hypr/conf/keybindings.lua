@@ -23,8 +23,9 @@ hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("nyx toggle theme"))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd("nyx toggle launcher"))
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("nyx toggle wallpaper"))
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("nyx toggle bluetooth"))
+hl.bind(mainMod .. " + P", hl.dsp.exec_cmd("nyx toggle power"))
 hl.bind(mainMod .. " + C", hl.dsp.window.close())
-hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("hyprlock"))
+hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("$HOME/.config/hyprlock/scripts/hyprlock.sh"))
 hl.bind("F10", hl.dsp.exec_cmd("nyx toggle screenshot"))
 
 -- ----------------------------------------------------------------------------
