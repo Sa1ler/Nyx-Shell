@@ -128,6 +128,8 @@ Item {
     FileView {
         id: backupFile
         path: root.settingsPath + ".bak"
+        // Файл только для записи: не читаем и не держим старую копию в памяти
+        preload: false
         blockWrites: true
         atomicWrites: true
         printErrors: false
@@ -325,8 +327,13 @@ Item {
                 return false
             }
             var dictParts = parts.slice(0, info.index)
-            var dict = Object.assign({}, getParts(dictParts, {}))
-            dict[parts[info.index]] = rank
+            var key = parts[info.index]
+            var current = getParts(dictParts, root.emptyRanks)
+            // Значение не изменилось: не копируем словарь и не сравниваем его целиком
+            if (hasOwn(current, key) && current[key] === rank)
+                return false
+            var dict = Object.assign({}, current)
+            dict[key] = rank
             return commit(dictParts, pruneRanks(dict))
         }
 
@@ -645,8 +652,9 @@ Item {
         return typeof v
     }
 
+    // Примитивы неизменяемы: копировать через JSON нужно только объекты и массивы
     function deepCopy(v) {
-        return (v === undefined || v === null) ? v : JSON.parse(JSON.stringify(v))
+        return (typeof v !== "object" || v === null) ? v : JSON.parse(JSON.stringify(v))
     }
 
     function deepEqual(a, b) {

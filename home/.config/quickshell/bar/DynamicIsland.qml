@@ -100,11 +100,19 @@ PanelWindow {
         power: modePower
     })
 
+    // hasOwnProperty вместо `in`: имена вроде "toString" из IPC не должны проходить
+    // через прототип и превращаться в «режим»-функцию
+    function modeFor(name) {
+        return Object.prototype.hasOwnProperty.call(modeByName, name) ? modeByName[name] : -1
+    }
+
     function toggleByName(name) {
-        if (name in modeByName) setMode(modeByName[name])
+        var m = modeFor(name)
+        if (m >= 0) setMode(m)
     }
     function closeByName(name) {
-        if (name in modeByName) closeMode(modeByName[name])
+        var m = modeFor(name)
+        if (m >= 0) closeMode(m)
     }
 
     // ===== Автозакрытие volume/brightness: один таймер на оба =====
