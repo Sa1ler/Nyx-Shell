@@ -7,15 +7,15 @@
     "searchDebounce": 100,
     "showIcons": true,
     "usageRanks": {
-      "Firefox": 76,
+      "Firefox": 78,
       "Files": 8,
       "Terminal": 23,
       "Telegram": 17,
-      "Happ": 59,
+      "Happ": 60,
       "Bluetooth Manager": 1,
       "btop++": 2,
       "Ski": 4,
-      "Visual Studio Code": 23,
+      "Visual Studio Code": 24,
       "About Xfce": 1,
       "CMake": 2,
       "OBS Studio": 6,
@@ -28,7 +28,7 @@
       "Chromium": 6,
       "Ghostty": 2,
       "kitty": 1,
-      "Расширенная конфигурация сети": 1
+      "Расширенная конфигурация сети": 2
     }
   },
   "settings": {

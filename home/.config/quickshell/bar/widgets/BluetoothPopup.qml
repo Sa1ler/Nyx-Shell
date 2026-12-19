@@ -11,19 +11,8 @@ Item {
 
     signal close()
 
-    // ===== Появление / исчезновение =====
-    property bool appeared: false
-    readonly property bool shown: appeared && active
-
-    opacity: shown ? 1 : 0
-    scale: shown ? 1 : 0.92
-    Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutQuint } }
-    Behavior on scale   { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
-
-    transform: Translate {
-        y: root.shown ? 0 : -25
-        Behavior on y { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
-    }
+    // Без анимаций появления: просто показываем/скрываем
+    visible: active
 
     // ===== Цвета =====
     readonly property var colors: theme && theme.colors ? theme.colors : null
@@ -36,6 +25,25 @@ Item {
     readonly property color errorColor: "#FF5C5C"
 
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+
+    // Производные цвета считаются один раз, а не в каждой строке списка
+    readonly property color hoverFillColor: alpha(surfaceHoverColor, 0.7)
+    readonly property color connFillColor: alpha(accentColor, 0.15)
+    readonly property color connBorderColor: alpha(accentColor, 0.55)
+    readonly property color buttonFillColor: alpha(textColor, 0.1)
+    readonly property color buttonHoverColor: alpha(textColor, 0.18)
+
+    // ===== Общие компоненты текста =====
+    // PlainText отключает автоопределение HTML: быстрее и безопаснее для имён устройств
+    component Label: Text {
+        textFormat: Text.PlainText
+        font.family: "Inter"
+    }
+
+    component Icon: Text {
+        textFormat: Text.PlainText
+        font.family: "Font Awesome 6 Free Solid"
+    }
 
     // ===== Адаптер и состояние =====
     readonly property var adapter: Bluetooth.defaultAdapter
@@ -62,14 +70,12 @@ Item {
     onScanningChanged: applyScanner()
     onAdapterChanged: { applyScanner(); rebuildTimer.restart() }
     onActiveDevChanged: rebuildTimer.restart()
+    onActiveChanged: if (active) rebuild()
 
     Component.onCompleted: {
         applyScanner()
         rebuild()
-        Qt.callLater(function() {
-            root.appeared = true
-            focusScope.forceActiveFocus()
-        })
+        Qt.callLater(function() { focusScope.forceActiveFocus() })
     }
 
     Component.onDestruction: {
@@ -78,19 +84,8 @@ Item {
         } catch (e) {}
     }
 
-    // ===== Единые «часы» для круговых волн =====
-    property real pulse: 0
     readonly property bool searching: listReady && sorted.length === 0
     readonly property bool connectedNow: listReady && activeDev !== null
-    readonly property bool animatePulse: shown && (connectedNow || searching)
-
-    NumberAnimation on pulse {
-        from: 0
-        to: 1
-        duration: 2600
-        loops: Animation.Infinite
-        running: root.animatePulse
-    }
 
     // ===== Список устройств =====
     // Порядок: подключённые, сохранённые (paired), затем по имени
@@ -104,6 +99,9 @@ Item {
     }
 
     function rebuild() {
+        // Пока панель закрыта, список не трогаем
+        if (!root.active) return
+
         var src = root.adapter ? Bluetooth.devices.values : []
         var arr = []
         for (var i = 0; i < src.length; i++) {
@@ -125,7 +123,7 @@ Item {
 
     Timer {
         id: rebuildTimer
-        interval: 250
+        interval: 300
         onTriggered: root.rebuild()
     }
 
@@ -174,31 +172,24 @@ Item {
         property bool allowed: true
         signal toggled()
 
-        width: 46
-        height: 26
-        radius: 13
+        width: 44
+        height: 24
+        radius: 12
         color: checked ? root.accentColor : "#1A1A1A"
         border.width: 1
         border.color: checked ? root.accentColor : root.borderColor
         opacity: allowed ? 1 : 0.4
 
-        Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.OutQuint } }
-
         Rectangle {
             y: 3
             x: tg.checked ? tg.width - width - 3 : 3
-            width: tgMouse.pressed ? 24 : 20
-            height: 20
-            radius: 10
+            width: 18
+            height: 18
+            radius: 9
             color: tg.checked ? "#000000" : root.textSecondaryColor
-
-            Behavior on x     { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
-            Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.OutQuint } }
         }
 
         MouseArea {
-            id: tgMouse
             anchors.fill: parent
             anchors.margins: -4
             enabled: tg.allowed
@@ -207,38 +198,49 @@ Item {
         }
     }
 
+    // ===== Пустое состояние (создаётся только когда нет списка) =====
+    Component {
+        id: emptyComp
+
+        Column {
+            spacing: 6
+
+            Icon {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.emptyIcon
+                font.family: root.emptyFont
+                font.pixelSize: 28
+                color: root.searching ? root.accentColor : root.textDisabledColor
+            }
+
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.emptyTitle
+                color: root.textColor
+                font.pixelSize: 15
+                font.bold: true
+            }
+
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.emptySub
+                color: root.textSecondaryColor
+                font.pixelSize: 12
+            }
+        }
+    }
+
     // ===== Фон =====
     Rectangle {
         anchors.fill: parent
         radius: 20
         color: "#000000"
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.08)
 
         MouseArea {
             anchors.fill: parent
             onClicked: root.close()
-        }
-
-        Rectangle {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 130
-            radius: 20
-            opacity: root.connectedNow ? 1.0 : 0.45
-            Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.OutQuint } }
-
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: root.alpha(root.accentColor, 0.16) }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 20
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.08)
-            color: "transparent"
         }
     }
 
@@ -285,65 +287,17 @@ Item {
             anchors.topMargin: 14
             anchors.leftMargin: 18
             anchors.rightMargin: 18
-            height: 52
+            height: 48
 
-            opacity: root.shown ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.OutQuint } }
-
-            transform: Translate {
-                y: root.shown ? 0 : -10
-                Behavior on y { NumberAnimation { duration: 480; easing.type: Easing.OutQuint } }
-            }
-
-            Item {
+            Icon {
                 id: hero
-                width: 44
-                height: 44
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-
-                Repeater {
-                    model: 2
-
-                    Rectangle {
-                        required property int index
-                        readonly property real p: (root.pulse + index * 0.5) % 1
-
-                        anchors.centerIn: parent
-                        width: 44
-                        height: 44
-                        radius: 22
-                        color: "transparent"
-                        border.width: 1.5
-                        border.color: root.accentColor
-                        visible: root.connectedNow
-                        scale: 1 + p * 0.85
-                        opacity: root.connectedNow ? (1 - p) * 0.5 : 0
-                    }
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 22
-                    color: root.connectedNow ? root.alpha(root.accentColor, 0.18) : "#111111"
-                    border.width: 1
-                    border.color: root.connectedNow ? root.alpha(root.accentColor, 0.6) : root.borderColor
-
-                    Behavior on color { ColorAnimation { duration: 400; easing.type: Easing.OutQuint } }
-                    Behavior on border.color { ColorAnimation { duration: 400; easing.type: Easing.OutQuint } }
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "\uf293"
-                        font.family: "Font Awesome 6 Brands"
-                        font.pixelSize: 19
-                        color: root.connectedNow ? root.accentColor : root.textSecondaryColor
-                        opacity: root.btOn ? 1 : 0.5
-
-                        Behavior on color { ColorAnimation { duration: 400; easing.type: Easing.OutQuint } }
-                        Behavior on opacity { NumberAnimation { duration: 300 } }
-                    }
-                }
+                text: "\uf293"
+                font.family: "Font Awesome 6 Brands"
+                font.pixelSize: 22
+                color: root.connectedNow ? root.accentColor
+                     : (root.btOn ? root.textSecondaryColor : root.textDisabledColor)
             }
 
             Column {
@@ -354,7 +308,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
 
-                Text {
+                Label {
                     text: "Bluetooth"
                     color: root.textColor
                     font.pixelSize: 16
@@ -362,15 +316,12 @@ Item {
                     font.family: "CaskaydiaCove Nerd Font"
                 }
 
-                Text {
+                Label {
                     width: parent.width
                     text: root.subtitle
                     elide: Text.ElideRight
                     color: root.connectedNow ? root.accentColor : root.textSecondaryColor
                     font.pixelSize: 11
-                    font.family: "Inter"
-
-                    Behavior on color { ColorAnimation { duration: 400; easing.type: Easing.OutQuint } }
                 }
             }
 
@@ -417,11 +368,12 @@ Item {
                 anchors.rightMargin: 6
                 clip: true
                 spacing: 2
+                cacheBuffer: 0              // не держим в памяти строки за пределами видимой области
                 currentIndex: -1
                 keyNavigationEnabled: false
                 boundsBehavior: Flickable.StopAtBounds
                 visible: root.listReady
-                model: ScriptModel { values: root.sorted }
+                model: ScriptModel { values: root.listReady ? root.sorted : [] }
 
                 delegate: Item {
                     id: row
@@ -440,7 +392,6 @@ Item {
                         : false
                     readonly property bool isCurrent: ListView.isCurrentItem
                     readonly property bool hasBattery: dev ? dev.batteryAvailable : false
-                    readonly property int batteryPct: dev ? Math.round(dev.battery * 100) : 0
 
                     readonly property string group: root.groupOf(dev)
                     readonly property bool showGroup: index === 0 || root.groupOf(root.sorted[index - 1]) !== group
@@ -457,33 +408,12 @@ Item {
                         var parts = []
                         if (isConnected) parts.push("Подключено")
                         else if (isPaired) parts.push("Сохранено")
-                        if (hasBattery) parts.push(batteryPct + "%")
+                        if (hasBattery) parts.push(Math.round(dev.battery * 100) + "%")
                         return parts.length > 0 ? parts.join(" · ") : "Нажмите, чтобы подключить"
                     }
 
                     width: devList.width
                     height: groupH + head.height
-                    clip: true
-
-                    // Появление строки каскадом
-                    property real enter: 0
-                    opacity: enter
-                    transform: Translate { y: (1 - row.enter) * 14 }
-
-                    SequentialAnimation {
-                        id: enterAnim
-                        PauseAnimation { duration: Math.min(row.index, 8) * 40 }
-                        NumberAnimation {
-                            target: row
-                            property: "enter"
-                            from: 0
-                            to: 1
-                            duration: 380
-                            easing.type: Easing.OutQuint
-                        }
-                    }
-
-                    Component.onCompleted: enterAnim.start()
 
                     // ----- действия -----
                     function activate() {
@@ -515,7 +445,6 @@ Item {
                     function fail(text) {
                         pendingConnect = false
                         error = text
-                        shakeAnim.restart()
                     }
 
                     // Нет сигнала ошибки у устройства: считаем неудачей
@@ -541,29 +470,55 @@ Item {
                         rebuildTimer.restart()
                         if (isConnected) {
                             error = ""
-                            flashAnim.restart()
                             root.sfx("connect.wav")
                         } else {
                             root.sfx("disconnect.wav")
                         }
                     }
 
+                    // Кнопка «Отключить» (создаётся только у подключённого устройства)
+                    Component {
+                        id: disconnectComp
+
+                        Rectangle {
+                            height: 28
+                            width: discText.implicitWidth + 24
+                            radius: 14
+                            color: discMouse.containsMouse ? root.buttonHoverColor : root.buttonFillColor
+
+                            Label {
+                                id: discText
+                                anchors.centerIn: parent
+                                text: "Отключить"
+                                color: root.textColor
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+
+                            MouseArea {
+                                id: discMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: row.disconnectDev()
+                            }
+                        }
+                    }
+
                     // ----- заголовок группы -----
-                    Text {
+                    Label {
                         visible: row.showGroup
                         anchors.top: parent.top
                         anchors.topMargin: 8
                         anchors.left: parent.left
                         anchors.leftMargin: 8
-                        text: row.group.toUpperCase()
+                        text: row.showGroup ? row.group.toUpperCase() : ""
                         color: root.textDisabledColor
                         font.pixelSize: 10
-                        font.letterSpacing: 1.2
                         font.weight: Font.DemiBold
-                        font.family: "Inter"
                     }
 
-                    // ----- строка устройства -----
+                    // ----- строка устройства: один Rectangle вместо нескольких слоёв -----
                     Rectangle {
                         id: head
                         anchors.top: parent.top
@@ -572,111 +527,32 @@ Item {
                         anchors.right: parent.right
                         height: 50
                         radius: 14
-                        color: "transparent"
-
-                        transform: Translate { id: shakeT }
-
-                        SequentialAnimation {
-                            id: shakeAnim
-                            NumberAnimation { target: shakeT; property: "x"; to: -7; duration: 50 }
-                            NumberAnimation { target: shakeT; property: "x"; to: 6; duration: 70 }
-                            NumberAnimation { target: shakeT; property: "x"; to: -4; duration: 60 }
-                            NumberAnimation { target: shakeT; property: "x"; to: 2; duration: 50 }
-                            NumberAnimation { target: shakeT; property: "x"; to: 0; duration: 50 }
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 14
-                            color: root.alpha(root.surfaceHoverColor, 0.7)
-                            opacity: row.isCurrent && !row.isConnected ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutQuint } }
-                        }
-
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 14
-                            opacity: row.isConnected ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutQuint } }
-
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: root.alpha(root.accentColor, 0.24) }
-                                GradientStop { position: 1.0; color: root.alpha(root.accentColor, 0.06) }
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 14
-                                color: "transparent"
-                                border.width: 1
-                                border.color: root.alpha(root.accentColor, 0.55)
-                            }
-                        }
-
-                        Rectangle {
-                            id: flash
-                            anchors.fill: parent
-                            radius: 14
-                            color: root.accentColor
-                            opacity: 0
-                        }
-
-                        SequentialAnimation {
-                            id: flashAnim
-                            NumberAnimation { target: flash; property: "opacity"; from: 0.4; to: 0; duration: 750; easing.type: Easing.OutQuad }
-                        }
-
-                        Rectangle {
-                            x: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 3
-                            radius: 1.5
-                            color: root.accentColor
-                            height: (row.isConnected || row.isCurrent) ? 24 : 0
-                            opacity: height > 0 ? 1 : 0
-
-                            Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
-                        }
+                        color: row.isConnected ? root.connFillColor
+                             : (row.isCurrent ? root.hoverFillColor : "transparent")
+                        border.width: row.isConnected ? 1 : 0
+                        border.color: root.connBorderColor
 
                         MouseArea {
-                            id: headMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: row.activate()
+                            // Только реальное движение мыши: прокрутка и клавиши не перебивают выбор
                             onPositionChanged: devList.currentIndex = row.index
                         }
 
                         // Иконка типа устройства
-                        Item {
+                        Icon {
                             id: devIcon
                             anchors.left: parent.left
-                            anchors.leftMargin: 16
+                            anchors.leftMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 28
-                            height: 28
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 14
-                                color: row.isConnected ? root.alpha(root.accentColor, 0.2) : "#111111"
-                                border.width: 1
-                                border.color: row.isConnected ? root.alpha(root.accentColor, 0.6) : root.borderColor
-
-                                Behavior on color { ColorAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                                Behavior on border.color { ColorAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                            }
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.iconOf(row.dev)
-                                font.family: text === "\uf293" ? "Font Awesome 6 Brands" : "Font Awesome 6 Free Solid"
-                                font.pixelSize: 12
-                                color: row.isConnected ? root.accentColor : root.textSecondaryColor
-
-                                Behavior on color { ColorAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                            }
+                            width: 24
+                            horizontalAlignment: Text.AlignHCenter
+                            text: root.iconOf(row.dev)
+                            font.family: text === "\uf293" ? "Font Awesome 6 Brands" : "Font Awesome 6 Free Solid"
+                            font.pixelSize: 15
+                            color: row.isConnected ? root.accentColor : root.textSecondaryColor
                         }
 
                         Column {
@@ -687,27 +563,21 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 
-                            Text {
+                            Label {
                                 width: parent.width
                                 text: row.dev ? row.dev.name : ""
                                 elide: Text.ElideRight
                                 color: row.isConnected ? root.accentColor : root.textColor
                                 font.pixelSize: 13
                                 font.weight: row.isConnected ? Font.DemiBold : Font.Medium
-                                font.family: "Inter"
-
-                                Behavior on color { ColorAnimation { duration: 300; easing.type: Easing.OutQuint } }
                             }
 
-                            Text {
+                            Label {
                                 width: parent.width
                                 text: row.subText
                                 elide: Text.ElideRight
                                 color: row.error !== "" ? root.errorColor : root.textSecondaryColor
                                 font.pixelSize: 11
-                                font.family: "Inter"
-
-                                Behavior on color { ColorAnimation { duration: 200 } }
                             }
                         }
 
@@ -718,255 +588,51 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
 
-                            Text {
-                                visible: row.isBusy
+                            // Отключить (есть только у подключённого устройства)
+                            Loader {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "\uf110"
-                                font.family: "Font Awesome 6 Free Solid"
-                                font.pixelSize: 14
-                                color: root.accentColor
-
-                                RotationAnimator on rotation {
-                                    from: 0
-                                    to: 360
-                                    duration: 900
-                                    loops: Animation.Infinite
-                                    running: row.isBusy && root.shown
-                                }
-                            }
-
-                            // Отключить
-                            Rectangle {
-                                visible: row.isConnected && !row.isBusy
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 28
-                                width: discText.implicitWidth + 24
-                                radius: 14
-                                color: discMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
-                                border.width: 1
-                                border.color: discMouse.containsMouse ? root.alpha(root.accentColor, 0.7) : root.borderColor
-                                scale: discMouse.pressed ? 0.94 : 1.0
-
-                                Behavior on color        { ColorAnimation { duration: 160 } }
-                                Behavior on border.color { ColorAnimation { duration: 160 } }
-                                Behavior on scale        { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
-
-                                Text {
-                                    id: discText
-                                    anchors.centerIn: parent
-                                    text: "Отключить"
-                                    color: root.textColor
-                                    font.pixelSize: 11
-                                    font.weight: Font.Medium
-                                    font.family: "Inter"
-                                }
-
-                                MouseArea {
-                                    id: discMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: row.disconnectDev()
-                                }
+                                active: row.isConnected && !row.isBusy
+                                visible: active
+                                sourceComponent: disconnectComp
                             }
 
                             // Забыть устройство
-                            Rectangle {
+                            Icon {
                                 visible: row.isPaired && !row.isBusy
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 28
-                                height: 28
-                                radius: 14
-                                color: forgetMouse.containsMouse ? Qt.rgba(1, 0.36, 0.36, 0.2) : "transparent"
-                                scale: forgetMouse.pressed ? 0.9 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: 160 } }
-                                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "\uf1f8"
-                                    font.family: "Font Awesome 6 Free Solid"
-                                    font.pixelSize: 12
-                                    color: forgetMouse.containsMouse ? root.errorColor : root.textSecondaryColor
-
-                                    Behavior on color { ColorAnimation { duration: 160 } }
-                                }
+                                text: "\uf1f8"
+                                font.pixelSize: 12
+                                color: forgetMouse.containsMouse ? root.errorColor : root.textSecondaryColor
 
                                 MouseArea {
                                     id: forgetMouse
                                     anchors.fill: parent
+                                    anchors.margins: -6
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: row.forgetDev()
                                 }
                             }
                         }
-
-                        // Бегущая полоска внизу строки
-                        Item {
-                            id: busyTrack
-                            visible: row.isBusy
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.leftMargin: 16
-                            anchors.rightMargin: 16
-                            anchors.bottomMargin: 3
-                            height: 2
-                            clip: true
-
-                            Rectangle {
-                                id: chunk
-                                width: busyTrack.width * 0.35
-                                height: 2
-                                radius: 1
-
-                                gradient: Gradient {
-                                    orientation: Gradient.Horizontal
-                                    GradientStop { position: 0.0; color: "transparent" }
-                                    GradientStop { position: 0.5; color: root.accentColor }
-                                    GradientStop { position: 1.0; color: "transparent" }
-                                }
-
-                                NumberAnimation on x {
-                                    from: -chunk.width
-                                    to: busyTrack.width
-                                    duration: 1100
-                                    loops: Animation.Infinite
-                                    running: row.isBusy && root.shown
-                                }
-                            }
-                        }
                     }
                 }
             }
 
-            // Затемнение краёв списка
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                height: 14
-                z: 2
-                opacity: root.listReady && devList.contentY > 2 ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 200 } }
-
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "#000000" }
-                    GradientStop { position: 1.0; color: "transparent" }
-                }
-            }
-
-            Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                height: 18
-                z: 2
-                opacity: root.listReady && (devList.contentHeight - devList.contentY - devList.height) > 2 ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 200 } }
-
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 1.0; color: "#000000" }
-                }
-            }
-
+            // Полоса прокрутки: простой прямоугольник
             Rectangle {
                 visible: root.listReady && devList.contentHeight > devList.height
                 anchors.right: parent.right
                 width: 3
-                radius: 1.5
                 color: root.alpha(root.accentColor, 0.5)
                 y: devList.visibleArea.yPosition * devList.height
                 height: Math.max(20, devList.visibleArea.heightRatio * devList.height)
             }
 
-            // ===== Пустое состояние: радар при поиске =====
-            Item {
-                id: emptyState
+            // Пустое состояние: создаётся только когда списка нет
+            Loader {
                 anchors.centerIn: parent
-                width: 220
-                height: 210
-                visible: !root.listReady || root.sorted.length === 0
-
-                Item {
-                    id: radar
-                    width: 140
-                    height: 140
-                    anchors.top: parent.top
-                    anchors.horizontalCenter: parent.horizontalCenter
-
-                    Repeater {
-                        model: 3
-
-                        Rectangle {
-                            required property int index
-                            readonly property real p: (root.pulse + index / 3) % 1
-
-                            anchors.centerIn: parent
-                            width: 140
-                            height: 140
-                            radius: 70
-                            color: "transparent"
-                            border.width: 1.5
-                            border.color: root.accentColor
-                            visible: root.searching
-                            scale: 0.4 + p * 0.6
-                            opacity: root.searching ? (1 - p) * 0.55 : 0
-                        }
-                    }
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 64
-                        height: 64
-                        radius: 32
-                        color: "#1A1A1A"
-                        border.width: 1
-                        border.color: root.searching ? root.alpha(root.accentColor, 0.5) : root.borderColor
-
-                        Behavior on border.color { ColorAnimation { duration: 300 } }
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.emptyIcon
-                            font.family: root.emptyFont
-                            font.pixelSize: 26
-                            color: root.searching ? root.accentColor : root.textDisabledColor
-                            opacity: root.searching ? 1 : 0.6
-
-                            Behavior on color { ColorAnimation { duration: 300 } }
-                        }
-                    }
-                }
-
-                Column {
-                    anchors.top: radar.bottom
-                    anchors.topMargin: 6
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 4
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: root.emptyTitle
-                        color: root.textColor
-                        font.pixelSize: 15
-                        font.bold: true
-                        font.family: "Inter"
-                    }
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: root.emptySub
-                        color: root.textSecondaryColor
-                        font.pixelSize: 12
-                        font.family: "Inter"
-                    }
-                }
+                active: !root.listReady || root.sorted.length === 0
+                sourceComponent: emptyComp
             }
         }
     }

@@ -11,21 +11,8 @@ Item {
 
     signal close()
 
-    // ===== Появление / исчезновение =====
-    // Loader создаёт виджет уже активным, поэтому включаем на следующем кадре
-    property bool appeared: false
-    readonly property bool shown: appeared && active
-
-    opacity: shown ? 1 : 0
-    scale: shown ? 1 : 0.92
-    Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutQuint } }
-    Behavior on scale   { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
-
-    // При anchors.fill свойство y игнорируется, поэтому сдвиг через transform
-    transform: Translate {
-        y: root.shown ? 0 : -25
-        Behavior on y { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
-    }
+    // Без анимаций появления: просто показываем/скрываем
+    visible: active
 
     // ===== Цвета (всё из общей темы) =====
     readonly property var colors: theme && theme.colors ? theme.colors : null
@@ -38,6 +25,26 @@ Item {
     readonly property color errorColor: "#FF5C5C"
 
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+
+    // Производные цвета считаются один раз, а не в каждой строке списка
+    readonly property color hoverFillColor: alpha(surfaceHoverColor, 0.7)
+    readonly property color connFillColor: alpha(accentColor, 0.15)
+    readonly property color connBorderColor: alpha(accentColor, 0.55)
+    readonly property color dimBarColor: alpha(textSecondaryColor, 0.3)
+    readonly property color buttonFillColor: alpha(textColor, 0.1)
+    readonly property color buttonHoverColor: alpha(textColor, 0.18)
+
+    // ===== Общие компоненты текста =====
+    // PlainText отключает автоопределение HTML: быстрее и безопаснее для SSID
+    component Label: Text {
+        textFormat: Text.PlainText
+        font.family: "Inter"
+    }
+
+    component Icon: Text {
+        textFormat: Text.PlainText
+        font.family: "Font Awesome 6 Free Solid"
+    }
 
     // ===== Устройство и состояние Wi-Fi =====
     readonly property var wifiDevice: {
@@ -70,15 +77,13 @@ Item {
     onScanningChanged: applyScanner()
     onWifiDeviceChanged: { applyScanner(); rebuildTimer.restart() }
     onActiveNetChanged: rebuildTimer.restart()
+    onActiveChanged: if (active) rebuild()
     onWifiOnChanged: if (!wifiOn) expandedNet = null
 
     Component.onCompleted: {
         applyScanner()
         rebuild()
-        Qt.callLater(function() {
-            root.appeared = true
-            focusScope.forceActiveFocus()
-        })
+        Qt.callLater(function() { focusScope.forceActiveFocus() })
     }
 
     Component.onDestruction: {
@@ -92,8 +97,8 @@ Item {
     readonly property bool connectedNow: listReady && activeNet !== null
 
     // ===== Список сетей =====
-    // Порядок: подключённая, сохранённые, затем по уровню сигнала (по тем же 4 делениям,
-    // что и в индикаторе, поэтому строки не прыгают от малых колебаний сигнала)
+    // Порядок: подключённая, сохранённые, затем по уровню сигнала (по 4 делениям,
+    // поэтому строки не прыгают от малых колебаний сигнала)
     property var sorted: []
     property var expandedNet: null      // сеть с открытым полем пароля
 
@@ -109,8 +114,8 @@ Item {
     }
 
     function rebuild() {
-        // Пока вводят пароль, строки не двигаем
-        if (root.expandedNet !== null) return
+        // Пока панель закрыта или вводят пароль, список не трогаем
+        if (!root.active || root.expandedNet !== null) return
 
         var src = root.wifiDevice ? root.wifiDevice.networks.values : []
         var arr = []
@@ -136,13 +141,13 @@ Item {
 
     Timer {
         id: rebuildTimer
-        interval: 250
+        interval: 300
         onTriggered: root.rebuild()
     }
 
-    // Обновление порядка по уровню сигнала: только пока открыта панель и идёт сканирование
+    // Обновление порядка по уровню сигнала: только пока идёт сканирование
     Timer {
-        interval: 3000
+        interval: 5000
         repeat: true
         running: root.scanning
         onTriggered: root.rebuild()
@@ -227,9 +232,9 @@ Item {
         property bool allowed: true
         signal toggled()
 
-        width: 46
-        height: 26
-        radius: 13
+        width: 44
+        height: 24
+        radius: 12
         color: checked ? root.accentColor : "#1A1A1A"
         border.width: 1
         border.color: checked ? root.accentColor : root.borderColor
@@ -238,16 +243,13 @@ Item {
         Rectangle {
             y: 3
             x: tg.checked ? tg.width - width - 3 : 3
-            width: 20
-            height: 20
-            radius: 10
+            width: 18
+            height: 18
+            radius: 9
             color: tg.checked ? "#000000" : root.textSecondaryColor
-
-            Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
         }
 
         MouseArea {
-            id: tgMouse
             anchors.fill: parent
             anchors.margins: -4
             enabled: tg.allowed
@@ -256,11 +258,52 @@ Item {
         }
     }
 
+    // ===== Одно деление индикатора сигнала =====
+    component Bar: Rectangle {
+        property bool lit: false
+        y: parent.height - height
+        width: 3
+        color: lit ? root.accentColor : root.dimBarColor
+    }
+
+    // ===== Пустое состояние (создаётся только когда нет списка) =====
+    Component {
+        id: emptyComp
+
+        Column {
+            spacing: 6
+
+            Icon {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.emptyIcon
+                font.pixelSize: 28
+                color: root.searching ? root.accentColor : root.textDisabledColor
+            }
+
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.emptyTitle
+                color: root.textColor
+                font.pixelSize: 15
+                font.bold: true
+            }
+
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.emptySub
+                color: root.textSecondaryColor
+                font.pixelSize: 12
+            }
+        }
+    }
+
     // ===== Фон =====
     Rectangle {
         anchors.fill: parent
         radius: 20
         color: "#000000"
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.08)
 
         MouseArea {
             anchors.fill: parent
@@ -268,14 +311,6 @@ Item {
                 if (root.expandedNet !== null) root.expandedNet = null
                 else root.close()
             }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 20
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.08)
-            color: "transparent"
         }
     }
 
@@ -289,7 +324,7 @@ Item {
             event.accepted = true
         }
 
-        // Навигация стрелками: тот же выбор, что и при наведении мыши
+        // Навигация стрелками
         Keys.onDownPressed: event => {
             if (root.expandedNet === null && netList.count > 0) {
                 netList.currentIndex = Math.min(netList.count - 1, netList.currentIndex + 1)
@@ -324,33 +359,16 @@ Item {
             anchors.topMargin: 14
             anchors.leftMargin: 18
             anchors.rightMargin: 18
-            height: 52
+            height: 48
 
-            // Значок статуса
-            // Значок с волнами при подключении
-            Item {
+            Icon {
                 id: hero
-                width: 44
-                height: 44
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: 22
-                    color: root.connectedNow ? root.alpha(root.accentColor, 0.18) : "#111111"
-                    border.width: 1
-                    border.color: root.connectedNow ? root.alpha(root.accentColor, 0.6) : root.borderColor
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "\uf1eb"
-                        font.family: "Font Awesome 6 Free Solid"
-                        font.pixelSize: 19
-                        color: root.connectedNow ? root.accentColor : root.textSecondaryColor
-                        opacity: root.wifiOn ? 1 : 0.5
-                    }
-                }
+                text: "\uf1eb"
+                font.pixelSize: 22
+                color: root.connectedNow ? root.accentColor
+                     : (root.wifiOn ? root.textSecondaryColor : root.textDisabledColor)
             }
 
             Column {
@@ -361,7 +379,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
 
-                Text {
+                Label {
                     text: "Wi-Fi"
                     color: root.textColor
                     font.pixelSize: 16
@@ -369,13 +387,12 @@ Item {
                     font.family: "CaskaydiaCove Nerd Font"
                 }
 
-                Text {
+                Label {
                     width: parent.width
                     text: root.subtitle
                     elide: Text.ElideRight
                     color: root.connectedNow ? root.accentColor : root.textSecondaryColor
                     font.pixelSize: 11
-                    font.family: "Inter"
                 }
             }
 
@@ -392,7 +409,7 @@ Item {
             }
         }
 
-        // Тонкий разделитель под шапкой
+        // Разделитель под шапкой
         Rectangle {
             id: divider
             anchors.top: header.bottom
@@ -423,12 +440,13 @@ Item {
                 anchors.rightMargin: 6
                 clip: true
                 spacing: 2
+                cacheBuffer: 0              // не держим в памяти строки за пределами видимой области
                 currentIndex: -1
                 keyNavigationEnabled: false
                 boundsBehavior: Flickable.StopAtBounds
                 visible: root.listReady
                 // ScriptModel сравнивает списки и не пересоздаёт неизменившиеся строки
-                model: ScriptModel { values: root.sorted }
+                model: ScriptModel { values: root.listReady ? root.sorted : [] }
 
                 delegate: Item {
                     id: row
@@ -445,7 +463,6 @@ Item {
                     readonly property bool expanded: net !== null && root.expandedNet === net
                     readonly property bool isCurrent: ListView.isCurrentItem
                     readonly property int bars: net ? root.barsOf(net.signalStrength) : 0
-                    readonly property int percent: net ? Math.round(net.signalStrength * 100) : 0
 
                     readonly property string group: root.groupOf(net)
                     readonly property bool showGroup: index === 0 || root.groupOf(root.sorted[index - 1]) !== group
@@ -465,7 +482,7 @@ Item {
                         else if (isKnown) parts.push("Сохранена")
                         var s = root.secLabel(sec)
                         if (s !== "") parts.push(s)
-                        parts.push(percent + "%")
+                        parts.push(Math.round(net.signalStrength * 100) + "%")
                         return parts.join(" · ")
                     }
 
@@ -546,21 +563,19 @@ Item {
                     }
 
                     // ----- заголовок группы -----
-                    Text {
+                    Label {
                         visible: row.showGroup
                         anchors.top: parent.top
                         anchors.topMargin: 8
                         anchors.left: parent.left
                         anchors.leftMargin: 8
-                        text: row.group.toUpperCase()
+                        text: row.showGroup ? row.group.toUpperCase() : ""
                         color: root.textDisabledColor
                         font.pixelSize: 10
-                        font.letterSpacing: 1.2
                         font.weight: Font.DemiBold
-                        font.family: "Inter"
                     }
 
-                    // ----- строка сети -----
+                    // ----- строка сети: один Rectangle вместо нескольких слоёв -----
                     Rectangle {
                         id: head
                         anchors.top: parent.top
@@ -569,50 +584,12 @@ Item {
                         anchors.right: parent.right
                         height: 50
                         radius: 14
-                        color: "transparent"
-
-                        // Подсветка выбранной (мышь или клавиатура) строки
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 14
-                            color: root.alpha(root.surfaceHoverColor, 0.7)
-                            visible: row.isCurrent && !row.isConnected
-                        }
-
-                        // Подключённая сеть: градиентная заливка и контур
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 14
-                            visible: row.isConnected
-
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: root.alpha(root.accentColor, 0.24) }
-                                GradientStop { position: 1.0; color: root.alpha(root.accentColor, 0.06) }
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 14
-                                color: "transparent"
-                                border.width: 1
-                                border.color: root.alpha(root.accentColor, 0.55)
-                            }
-                        }
-
-                        // Акцентная черта слева у выбранной и подключённой строки
-                        Rectangle {
-                            x: 4
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 3
-                            radius: 1.5
-                            color: root.accentColor
-                            height: 24
-                            visible: row.isConnected || row.isCurrent
-                        }
+                        color: row.isConnected ? root.connFillColor
+                             : (row.isCurrent ? root.hoverFillColor : "transparent")
+                        border.width: row.isConnected ? 1 : 0
+                        border.color: root.connBorderColor
 
                         MouseArea {
-                            id: headMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
@@ -621,30 +598,19 @@ Item {
                             onPositionChanged: netList.currentIndex = row.index
                         }
 
-                        // Деления сигнала: те же пороги, что в индикаторе
+                        // Деления сигнала
                         Row {
                             id: barsRow
                             anchors.left: parent.left
-                            anchors.leftMargin: 18
+                            anchors.leftMargin: 16
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
                             height: 18
 
-                            Repeater {
-                                model: 4
-
-                                Rectangle {
-                                    required property int index
-                                    readonly property bool lit: row.bars > index
-
-                                    anchors.bottom: parent.bottom
-                                    width: 3
-                                    height: 6 + index * 4
-                                    radius: 1
-                                    color: lit ? root.accentColor : root.textSecondaryColor
-                                    opacity: lit ? 1.0 : 0.3
-                                }
-                            }
+                            Bar { height: 6;  lit: row.bars > 0 }
+                            Bar { height: 10; lit: row.bars > 1 }
+                            Bar { height: 14; lit: row.bars > 2 }
+                            Bar { height: 18; lit: row.bars > 3 }
                         }
 
                         Column {
@@ -655,23 +621,21 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 
-                            Text {
+                            Label {
                                 width: parent.width
                                 text: row.net ? row.net.name : ""
                                 elide: Text.ElideRight
                                 color: row.isConnected ? root.accentColor : root.textColor
                                 font.pixelSize: 13
                                 font.weight: row.isConnected ? Font.DemiBold : Font.Medium
-                                font.family: "Inter"
                             }
 
-                            Text {
+                            Label {
                                 width: parent.width
                                 text: row.subText
                                 elide: Text.ElideRight
                                 color: row.error !== "" ? root.errorColor : root.textSecondaryColor
                                 font.pixelSize: 11
-                                font.family: "Inter"
                             }
                         }
 
@@ -682,85 +646,29 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
 
-                            // Спиннер: крутится только пока идёт подключение
-                            Text {
-                                visible: row.isBusy
+                            // Отключить (есть только у подключённой сети)
+                            Loader {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "\uf110"
-                                font.family: "Font Awesome 6 Free Solid"
-                                font.pixelSize: 14
-                                color: root.accentColor
-
-                                RotationAnimator on rotation {
-                                    from: 0
-                                    to: 360
-                                    duration: 900
-                                    loops: Animation.Infinite
-                                    running: row.isBusy && root.shown
-                                }
+                                active: row.isConnected && !row.isBusy
+                                visible: active
+                                sourceComponent: disconnectComp
                             }
 
-                            // Замок у защищённых сетей
-                            Text {
-                                visible: row.secured && !row.isConnected && !row.isBusy
+                            // Корзина у сохранённых сетей, замок у защищённых новых
+                            Icon {
+                                visible: !row.isBusy && (row.isKnown || (row.secured && !row.isConnected))
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "\uf023"
-                                font.family: "Font Awesome 6 Free Solid"
+                                text: row.isKnown ? "\uf1f8" : "\uf023"
                                 font.pixelSize: 12
-                                color: root.textDisabledColor
-                            }
-
-                            // Отключить
-                            Rectangle {
-                                visible: row.isConnected && !row.isBusy
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: 28
-                                width: discText.implicitWidth + 24
-                                radius: 14
-                                color: discMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
-                                border.width: 1
-                                border.color: discMouse.containsMouse ? root.alpha(root.accentColor, 0.7) : root.borderColor
-
-                                Text {
-                                    id: discText
-                                    anchors.centerIn: parent
-                                    text: "Отключить"
-                                    color: root.textColor
-                                    font.pixelSize: 11
-                                    font.weight: Font.Medium
-                                    font.family: "Inter"
-                                }
-
-                                MouseArea {
-                                    id: discMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: row.disconnectNet()
-                                }
-                            }
-
-                            // Забыть сеть
-                            Rectangle {
-                                visible: row.isKnown && !row.isBusy
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 28
-                                height: 28
-                                radius: 14
-                                color: forgetMouse.containsMouse ? Qt.rgba(1, 0.36, 0.36, 0.2) : "transparent"
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "\uf1f8"
-                                    font.family: "Font Awesome 6 Free Solid"
-                                    font.pixelSize: 12
-                                    color: forgetMouse.containsMouse ? root.errorColor : root.textSecondaryColor
-                                }
+                                color: forgetMouse.containsMouse ? root.errorColor
+                                     : (row.isKnown ? root.textSecondaryColor : root.textDisabledColor)
 
                                 MouseArea {
                                     id: forgetMouse
                                     anchors.fill: parent
-                                    hoverEnabled: true
+                                    anchors.margins: -6
+                                    enabled: row.isKnown
+                                    hoverEnabled: row.isKnown
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: row.forgetNet()
                                 }
@@ -768,8 +676,37 @@ Item {
                         }
                     }
 
+                    // Кнопка «Отключить» (создаётся только у подключённой сети)
+                    Component {
+                        id: disconnectComp
+
+                        Rectangle {
+                            height: 28
+                            width: discText.implicitWidth + 24
+                            radius: 14
+                            color: discMouse.containsMouse ? root.buttonHoverColor : root.buttonFillColor
+
+                            Label {
+                                id: discText
+                                anchors.centerIn: parent
+                                text: "Отключить"
+                                color: root.textColor
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+
+                            MouseArea {
+                                id: discMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: row.disconnectNet()
+                            }
+                        }
+                    }
+
                     // ----- поле пароля -----
-                    // Создаётся только у раскрытой строки: у остальных его нет в памяти
+                    // Создаётся только у раскрытой строки
                     Loader {
                         id: pskLoader
                         anchors.top: head.bottom
@@ -797,7 +734,6 @@ Item {
                             Component.onCompleted: pskField.forceActiveFocus()
 
                             Rectangle {
-                                id: pskBox
                                 anchors.top: parent.top
                                 anchors.left: parent.left
                                 anchors.right: connectBtn.left
@@ -805,25 +741,14 @@ Item {
                                 height: 42
                                 radius: 14
                                 color: "#111111"
-                                border.width: pskField.activeFocus ? 2 : 1
+                                border.width: 1
                                 border.color: row.error !== "" ? root.errorColor
                                     : (pskField.activeFocus ? root.accentColor : root.borderColor)
 
-                                Text {
-                                    id: keyIcon
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 14
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: "\uf084"
-                                    font.family: "Font Awesome 6 Free Solid"
-                                    font.pixelSize: 13
-                                    color: pskField.activeFocus ? root.accentColor : root.textDisabledColor
-                                }
-
                                 TextInput {
                                     id: pskField
-                                    anchors.left: keyIcon.right
-                                    anchors.leftMargin: 10
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 14
                                     anchors.right: eyeBtn.left
                                     anchors.rightMargin: 6
                                     anchors.verticalCenter: parent.verticalCenter
@@ -844,24 +769,22 @@ Item {
                                         event.accepted = true
                                     }
 
-                                    Text {
+                                    Label {
                                         anchors.fill: parent
                                         visible: pskField.text === ""
                                         text: "Пароль"
                                         color: root.textDisabledColor
                                         font.pixelSize: 14
-                                        font.family: "Inter"
                                         verticalAlignment: Text.AlignVCenter
                                     }
                                 }
 
-                                Text {
+                                Icon {
                                     id: eyeBtn
                                     anchors.right: parent.right
                                     anchors.rightMargin: 14
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: row.showPsk ? "\uf070" : "\uf06e"
-                                    font.family: "Font Awesome 6 Free Solid"
                                     font.pixelSize: 14
                                     color: eyeMouse.containsMouse ? root.textColor : root.textSecondaryColor
 
@@ -883,34 +806,14 @@ Item {
                                 width: 116
                                 height: 42
                                 radius: 14
-                                color: root.accentColor
-                                opacity: row.isBusy ? 0.75 : 1.0
+                                color: row.isBusy ? root.alpha(root.accentColor, 0.6) : root.accentColor
 
-                                Text {
+                                Label {
                                     anchors.centerIn: parent
-                                    visible: !row.isBusy
-                                    text: "Подключить"
+                                    text: row.isBusy ? "…" : "Подключить"
                                     color: "#000000"
                                     font.pixelSize: 12
                                     font.weight: Font.Bold
-                                    font.family: "Inter"
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    visible: row.isBusy
-                                    text: "\uf110"
-                                    font.family: "Font Awesome 6 Free Solid"
-                                    font.pixelSize: 15
-                                    color: "#000000"
-
-                                    RotationAnimator on rotation {
-                                        from: 0
-                                        to: 360
-                                        duration: 900
-                                        loops: Animation.Infinite
-                                        running: row.isBusy && root.shown
-                                    }
                                 }
 
                                 MouseArea {
@@ -922,7 +825,7 @@ Item {
                             }
 
                             // Подсказка или ошибка под полем
-                            Text {
+                            Label {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 4
                                 anchors.bottom: parent.bottom
@@ -932,10 +835,9 @@ Item {
                                     : (root.secLabel(row.sec) + " · от " + row.minPsk + " симв.")
                                 color: row.error !== "" ? root.errorColor : root.textSecondaryColor
                                 font.pixelSize: 11
-                                font.family: "Inter"
                             }
 
-                            Text {
+                            Label {
                                 visible: row.isKnown
                                 anchors.right: parent.right
                                 anchors.rightMargin: 4
@@ -944,7 +846,6 @@ Item {
                                 text: "Забыть сеть"
                                 color: forgetLinkMouse.containsMouse ? root.errorColor : root.textSecondaryColor
                                 font.pixelSize: 11
-                                font.family: "Inter"
 
                                 MouseArea {
                                     id: forgetLinkMouse
@@ -960,106 +861,21 @@ Item {
                 }
             }
 
-            // Затемнение краёв списка: подсказывает, что список прокручивается
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                height: 14
-                z: 2
-                visible: root.listReady && netList.contentY > 2
-
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "#000000" }
-                    GradientStop { position: 1.0; color: "transparent" }
-                }
-            }
-
-            Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                height: 18
-                z: 2
-                visible: root.listReady && (netList.contentHeight - netList.contentY - netList.height) > 2
-
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 1.0; color: "#000000" }
-                }
-            }
-
-            // Полоса прокрутки: простой прямоугольник, без QtQuick.Controls
+            // Полоса прокрутки: простой прямоугольник
             Rectangle {
                 visible: root.listReady && netList.contentHeight > netList.height
                 anchors.right: parent.right
                 width: 3
-                radius: 1.5
                 color: root.alpha(root.accentColor, 0.5)
                 y: netList.visibleArea.yPosition * netList.height
                 height: Math.max(20, netList.visibleArea.heightRatio * netList.height)
             }
 
-            // ===== Пустое состояние: радар при поиске =====
-            Item {
-                id: emptyState
+            // Пустое состояние: создаётся только когда списка нет
+            Loader {
                 anchors.centerIn: parent
-                width: 220
-                height: 140
-                visible: !root.listReady || root.sorted.length === 0
-
-                Item {
-                    id: radar
-                    width: 72
-                    height: 72
-                    anchors.top: parent.top
-                    anchors.horizontalCenter: parent.horizontalCenter
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 64
-                        height: 64
-                        radius: 32
-                        color: "#1A1A1A"
-                        border.width: 1
-                        border.color: root.searching ? root.alpha(root.accentColor, 0.5) : root.borderColor
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.emptyIcon
-                            font.family: "Font Awesome 6 Free Solid"
-                            font.pixelSize: 26
-                            color: root.searching ? root.accentColor : root.textDisabledColor
-                            opacity: root.searching ? 1 : 0.6
-                        }
-                    }
-                }
-
-                Column {
-                    anchors.top: radar.bottom
-                    anchors.topMargin: 6
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 4
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: root.emptyTitle
-                        color: root.textColor
-                        font.pixelSize: 15
-                        font.bold: true
-                        font.family: "Inter"
-                    }
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: root.emptySub
-                        color: root.textSecondaryColor
-                        font.pixelSize: 12
-                        font.family: "Inter"
-                    }
-                }
+                active: !root.listReady || root.sorted.length === 0
+                sourceComponent: emptyComp
             }
         }
     }
