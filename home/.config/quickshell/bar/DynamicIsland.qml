@@ -15,26 +15,6 @@ PanelWindow {
     property var settingsManager: null
     property bool isHovered: false
 
-    // ===== Зимний режим =====
-    // Источник правды: файл состояния, его пишет `nyx winter on|off|toggle`
-    // (та же команда включает и снегопад). Файл переживает перезапуск
-    // Quickshell и перезагрузку системы.
-    property bool winterMode: false
-    readonly property string winterStatePath:
-        (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/nyx/winter"
-
-    // Вызывается из IPC (topbar winterSync): принудительно перечитать файл
-    function reloadWinter() { winterFile.reload() }
-
-    FileView {
-        id: winterFile
-        path: root.winterStatePath
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: root.winterMode = text().trim() === "on"
-        onLoadFailed: root.winterMode = false
-    }
-
     // ===== Параметры острова (фиксированные) =====
     readonly property int islandLength: 220
     readonly property int islandHeight: 34
@@ -101,17 +81,12 @@ PanelWindow {
     Behavior on animRadius     { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
     Behavior on hoverLift      { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
 
-    // Рамка: обычная из темы, зимой холодный ледяной оттенок. Цвет меняется плавно
-    readonly property color normalBorderColor:
+    // Рамка: цвет из темы, меняется плавно
+    property color borderColor:
         theme && theme.colors ? (theme.colors.border || "#2A2A2A") : "#2A2A2A"
-    readonly property color winterBorderColor: "#5B8DB8"
-
-    property color borderColor: winterMode ? winterBorderColor : normalBorderColor
     Behavior on borderColor { ColorAnimation { duration: 500; easing.type: Easing.OutQuad } }
 
     // ===== Управление режимами =====
-    // Зима сюда намеренно не входит: ею управляет только `nyx winter`
-    // (чтобы остров и снег не расходились).
     function setMode(mode) { currentMode = (currentMode === mode) ? modeNone : mode }
     function closeMode(mode) { if (currentMode === mode) currentMode = modeNone }
 
@@ -422,14 +397,6 @@ PanelWindow {
                 opacity: root.currentMode === root.modeBrightness ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
             }
-        }
-
-        // ===== ЗИМНЕЕ ОФОРМЛЕНИЕ: поверх контента, растягивается вместе с островом =====
-        WinterDecor {
-            anchors.fill: parent
-            active: root.winterMode
-            earRadius: root.earRadius
-            cornerRadius: root.animRadius
         }
     }
 

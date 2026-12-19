@@ -19,10 +19,14 @@ Item {
     property var preload: ["click.wav", "click2.wav", "quick_click.wav", "tick.wav",
                            "in.wav", "out.wav", "switch.wav", "swoosh.wav"]
 
-    // false: QtMultimedia подгружается при первом включении эффектов (поведение как раньше).
-    // true:  QtMultimedia не загружается, пока не прозвучит первый звук. Подходит для шеллов,
-    //        где звук нужен редко (например, controlcenter). backend остаётся "none" до первого play().
+    // Работает только вместе с useQtMultimedia: false, бэкенд выбирается при включении эффектов;
+    // true, бэкенд выбирается при первом play(). В режиме pw-play ничего не меняет.
     property bool lazyBackend: false
+
+    // false (по умолчанию): QtMultimedia не загружается вообще, звуки играет pw-play
+    //        (экономит десятки МБ: ffmpeg-плагин и Qt Multimedia остаются выгруженными).
+    // true:  SoundEffect из QtMultimedia, мгновенный старт и живая громкость у циклов.
+    property bool useQtMultimedia: false
 
     // Защита от спама: один и тот же звук не чаще, чем раз в N мс
     property int minIntervalMs: 30
@@ -62,7 +66,7 @@ Item {
         return typeof v === "number" && isFinite(v) ? Math.max(0, Math.min(1, v / 100)) : 1.0
     }
 
-    // "none" (ещё не выбран), "effect" (QtMultimedia SoundEffect) или "process" (запасной: pw-play)
+    // "none" (ещё не выбран), "process" (pw-play, по умолчанию) или "effect" (QtMultimedia SoundEffect, при useQtMultimedia)
     property string backend: "none"
 
     // Список доступных звуков без расширения (для UI, например выбора звука в настройках)
@@ -80,6 +84,7 @@ Item {
     property var _warned: ({})
     property int _warnedCount: 0
     property var _procs: []
+    property var _loopProcs: ({})     // stem -> Process зацикленного звука (режим "process")
 
     onSoundsEnabledChanged: {
         if (root.soundsEnabled) {
@@ -194,8 +199,10 @@ Item {
         var stem = root.prepare(name)
         if (stem === "")
             return false
+        if (root.backend === "process")
+            return root.playLoopProcess(stem, gain)
         if (root.backend !== "effect") {
-            root.warnOnce("loop", "зацикленные звуки требуют QtMultimedia")
+            root.warnOnce("loop", "зацикленные звуки недоступны")
             return false
         }
         if (root._loops[stem])
@@ -219,6 +226,7 @@ Item {
         if (stem === "")
             return
         delete root._loops[stem]
+        root.stopLoopProc(stem)
         var e = root._effects[stem]
         if (e) {
             e.stop()
@@ -294,6 +302,10 @@ Item {
     function ensureBackend() {
         if (root.backend !== "none")
             return
+        if (!root.useQtMultimedia) {
+            root.backend = "process"
+            return
+        }
         try {
             root._factory = Qt.createQmlObject(
                 'import QtQuick\nimport QtMultimedia\n'
@@ -408,8 +420,83 @@ Item {
         p.destroy()
     }
 
+    // Зацикленный звук в режиме "process": pw-play сам не зацикливает, поэтому
+    // после завершения запускаем его заново, пока звук числится в _loops.
+    // Если процесс падает сразу после старта (нет файла, PipeWire недоступен),
+    // цикл прекращается, чтобы не крутить процессы впустую.
+    Component {
+        id: loopComp
+        Process {
+            id: lp
+            property string stem: ""
+            property double startedAt: 0
+            onRunningChanged: {
+                if (!lp.running)
+                    root.loopEnded(lp)
+            }
+        }
+    }
+
+    function loopCommand(stem, gain) {
+        return [root.fallbackPlayer, "--volume=" + root.effectiveVolume(gain).toFixed(2), root.filePath(stem)]
+    }
+
+    function playLoopProcess(stem, gain) {
+        if (root._loops[stem] !== undefined)
+            return true
+        if (root.effectiveVolume(gain) <= 0)
+            return false
+        var p = loopComp.createObject(root, {
+            "stem": stem,
+            "command": root.loopCommand(stem, gain),
+            "startedAt": Date.now()
+        })
+        if (!p)
+            return false
+        root._loops[stem] = root.normalizeGain(gain)
+        root._loopProcs[stem] = p
+        p.running = true
+        return true
+    }
+
+    function loopEnded(p) {
+        var stem = p.stem
+        var current = root._loopProcs[stem] === p
+        var quick = Date.now() - p.startedAt < 200
+        if (current && root.soundsEnabled && root._loops[stem] !== undefined && !quick) {
+            var cmd = root.loopCommand(stem, root._loops[stem])
+            if (root.effectiveVolume(root._loops[stem]) > 0) {
+                p.command = cmd           // громкость подхватывается на каждом витке
+                p.startedAt = Date.now()
+                p.running = true
+                return
+            }
+        }
+        if (current) {
+            delete root._loopProcs[stem]
+            delete root._loops[stem]
+        }
+        p.destroy()
+    }
+
+    function stopLoopProc(stem) {
+        var p = root._loopProcs[stem]
+        if (!p)
+            return
+        delete root._loopProcs[stem]      // loopEnded увидит, что процесс уже не текущий, и просто удалит его
+        if (p.running)
+            p.running = false
+        else
+            p.destroy()
+    }
+
     // Удаляет завершившиеся процессы на месте (без нового массива); force завершает все
     function pruneProcs(force) {
+        if (force) {
+            for (var k in root._loopProcs)
+                root.stopLoopProc(k)
+            root._loops = ({})
+        }
         var procs = root._procs
         for (var i = procs.length - 1; i >= 0; i--) {
             var p = procs[i]

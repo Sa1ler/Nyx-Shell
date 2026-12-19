@@ -3,6 +3,7 @@ base
 blueman
 bluez-utils
 brightnessctl
+btop
 cava
 chromium
 dolphin
