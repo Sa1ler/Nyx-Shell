@@ -87,21 +87,9 @@ Item {
         } catch (e) {}
     }
 
-    // ===== Единые «часы» для круговых волн =====
-    // Один таймер анимации на весь виджет. Работает только пока есть что показывать:
-    // волны вокруг значка при подключении и радар при поиске сетей.
-    property real pulse: 0
+    // ===== Состояния отображения =====
     readonly property bool searching: listReady && sorted.length === 0
     readonly property bool connectedNow: listReady && activeNet !== null
-    readonly property bool animatePulse: shown && (connectedNow || searching)
-
-    NumberAnimation on pulse {
-        from: 0
-        to: 1
-        duration: 2600
-        loops: Animation.Infinite
-        running: root.animatePulse
-    }
 
     // ===== Список сетей =====
     // Порядок: подключённая, сохранённые, затем по уровню сигнала (по тем же 4 делениям,
@@ -247,19 +235,15 @@ Item {
         border.color: checked ? root.accentColor : root.borderColor
         opacity: allowed ? 1 : 0.4
 
-        Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.OutQuint } }
-
         Rectangle {
             y: 3
             x: tg.checked ? tg.width - width - 3 : 3
-            width: tgMouse.pressed ? 24 : 20
+            width: 20
             height: 20
             radius: 10
             color: tg.checked ? "#000000" : root.textSecondaryColor
 
-            Behavior on x     { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
-            Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.OutQuint } }
+            Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
         }
 
         MouseArea {
@@ -283,22 +267,6 @@ Item {
             onClicked: {
                 if (root.expandedNet !== null) root.expandedNet = null
                 else root.close()
-            }
-        }
-
-        // Мягкое свечение акцентным цветом сверху: ярче при активном подключении
-        Rectangle {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 130
-            radius: 20
-            opacity: root.connectedNow ? 1.0 : 0.45
-            Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.OutQuint } }
-
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: root.alpha(root.accentColor, 0.16) }
-                GradientStop { position: 1.0; color: "transparent" }
             }
         }
 
@@ -358,14 +326,7 @@ Item {
             anchors.rightMargin: 18
             height: 52
 
-            opacity: root.shown ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 420; easing.type: Easing.OutQuint } }
-
-            transform: Translate {
-                y: root.shown ? 0 : -10
-                Behavior on y { NumberAnimation { duration: 480; easing.type: Easing.OutQuint } }
-            }
-
+            // Значок статуса
             // Значок с волнами при подключении
             Item {
                 id: hero
@@ -374,35 +335,12 @@ Item {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
 
-                Repeater {
-                    model: 2
-
-                    Rectangle {
-                        required property int index
-                        readonly property real p: (root.pulse + index * 0.5) % 1
-
-                        anchors.centerIn: parent
-                        width: 44
-                        height: 44
-                        radius: 22
-                        color: "transparent"
-                        border.width: 1.5
-                        border.color: root.accentColor
-                        visible: root.connectedNow
-                        scale: 1 + p * 0.85
-                        opacity: root.connectedNow ? (1 - p) * 0.5 : 0
-                    }
-                }
-
                 Rectangle {
                     anchors.fill: parent
                     radius: 22
                     color: root.connectedNow ? root.alpha(root.accentColor, 0.18) : "#111111"
                     border.width: 1
                     border.color: root.connectedNow ? root.alpha(root.accentColor, 0.6) : root.borderColor
-
-                    Behavior on color { ColorAnimation { duration: 400; easing.type: Easing.OutQuint } }
-                    Behavior on border.color { ColorAnimation { duration: 400; easing.type: Easing.OutQuint } }
 
                     Text {
                         anchors.centerIn: parent
@@ -411,9 +349,6 @@ Item {
                         font.pixelSize: 19
                         color: root.connectedNow ? root.accentColor : root.textSecondaryColor
                         opacity: root.wifiOn ? 1 : 0.5
-
-                        Behavior on color { ColorAnimation { duration: 400; easing.type: Easing.OutQuint } }
-                        Behavior on opacity { NumberAnimation { duration: 300 } }
                     }
                 }
             }
@@ -441,8 +376,6 @@ Item {
                     color: root.connectedNow ? root.accentColor : root.textSecondaryColor
                     font.pixelSize: 11
                     font.family: "Inter"
-
-                    Behavior on color { ColorAnimation { duration: 400; easing.type: Easing.OutQuint } }
                 }
             }
 
@@ -536,31 +469,10 @@ Item {
                         return parts.join(" · ")
                     }
 
+                    readonly property int panelH: 78
+
                     width: netList.width
-                    height: groupH + head.height + (expanded ? panel.height + 6 : 0)
-                    clip: true
-
-                    Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
-
-                    // Появление строки: плавно снизу, с задержкой по номеру (каскад)
-                    property real enter: 0
-                    opacity: enter
-                    transform: Translate { y: (1 - row.enter) * 14 }
-
-                    SequentialAnimation {
-                        id: enterAnim
-                        PauseAnimation { duration: Math.min(row.index, 8) * 40 }
-                        NumberAnimation {
-                            target: row
-                            property: "enter"
-                            from: 0
-                            to: 1
-                            duration: 380
-                            easing.type: Easing.OutQuint
-                        }
-                    }
-
-                    Component.onCompleted: enterAnim.start()
+                    height: groupH + head.height + (expanded ? panelH + 6 : 0)
 
                     // ----- действия -----
                     function activate() {
@@ -577,16 +489,16 @@ Item {
                     }
 
                     function submit() {
-                        if (!net) return
-                        if (pskField.text.length < minPsk) {
+                        var field = pskLoader.item ? pskLoader.item.field : null
+                        if (!net || !field) return
+                        if (field.text.length < minPsk) {
                             error = "Минимум " + minPsk + " символов"
-                            pskShake.restart()
                             return
                         }
                         error = ""
                         usedPsk = true
                         root.sfx("click.wav")
-                        net.connectWithPsk(pskField.text)
+                        net.connectWithPsk(field.text)
                     }
 
                     function disconnectNet() {
@@ -605,12 +517,12 @@ Item {
 
                     function fail(reason) {
                         error = root.failText(reason, usedPsk)
-                        shakeAnim.restart()
                         if (secured && root.canPrompt(sec)) {
                             root.expandedNet = net
-                            pskField.forceActiveFocus()
-                            pskField.selectAll()
-                            pskShake.restart()
+                            if (pskLoader.item) {
+                                pskLoader.item.field.forceActiveFocus()
+                                pskLoader.item.field.selectAll()
+                            }
                         }
                     }
 
@@ -620,7 +532,6 @@ Item {
                             error = ""
                             usedPsk = false
                             if (root.expandedNet === net) root.expandedNet = null
-                            flashAnim.restart()
                             root.sfx("connect.wav")
                         } else {
                             root.sfx("disconnect.wav")
@@ -660,33 +571,19 @@ Item {
                         radius: 14
                         color: "transparent"
 
-                        // Дрожание при ошибке
-                        transform: Translate { id: shakeT }
-
-                        SequentialAnimation {
-                            id: shakeAnim
-                            NumberAnimation { target: shakeT; property: "x"; to: -7; duration: 50 }
-                            NumberAnimation { target: shakeT; property: "x"; to: 6; duration: 70 }
-                            NumberAnimation { target: shakeT; property: "x"; to: -4; duration: 60 }
-                            NumberAnimation { target: shakeT; property: "x"; to: 2; duration: 50 }
-                            NumberAnimation { target: shakeT; property: "x"; to: 0; duration: 50 }
-                        }
-
                         // Подсветка выбранной (мышь или клавиатура) строки
                         Rectangle {
                             anchors.fill: parent
                             radius: 14
                             color: root.alpha(root.surfaceHoverColor, 0.7)
-                            opacity: row.isCurrent && !row.isConnected ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutQuint } }
+                            visible: row.isCurrent && !row.isConnected
                         }
 
                         // Подключённая сеть: градиентная заливка и контур
                         Rectangle {
                             anchors.fill: parent
                             radius: 14
-                            opacity: row.isConnected ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutQuint } }
+                            visible: row.isConnected
 
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
@@ -703,31 +600,15 @@ Item {
                             }
                         }
 
-                        // Вспышка при успешном подключении
-                        Rectangle {
-                            id: flash
-                            anchors.fill: parent
-                            radius: 14
-                            color: root.accentColor
-                            opacity: 0
-                        }
-
-                        SequentialAnimation {
-                            id: flashAnim
-                            NumberAnimation { target: flash; property: "opacity"; from: 0.4; to: 0; duration: 750; easing.type: Easing.OutQuad }
-                        }
-
-                        // Акцентная черта слева: растёт у выбранной и подключённой строки
+                        // Акцентная черта слева у выбранной и подключённой строки
                         Rectangle {
                             x: 4
                             anchors.verticalCenter: parent.verticalCenter
                             width: 3
                             radius: 1.5
                             color: root.accentColor
-                            height: (row.isConnected || row.isCurrent) ? 24 : 0
-                            opacity: height > 0 ? 1 : 0
-
-                            Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                            height: 24
+                            visible: row.isConnected || row.isCurrent
                         }
 
                         MouseArea {
@@ -762,9 +643,6 @@ Item {
                                     radius: 1
                                     color: lit ? root.accentColor : root.textSecondaryColor
                                     opacity: lit ? 1.0 : 0.3
-
-                                    Behavior on color   { ColorAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                                    Behavior on opacity { NumberAnimation { duration: 300 } }
                                 }
                             }
                         }
@@ -785,8 +663,6 @@ Item {
                                 font.pixelSize: 13
                                 font.weight: row.isConnected ? Font.DemiBold : Font.Medium
                                 font.family: "Inter"
-
-                                Behavior on color { ColorAnimation { duration: 300; easing.type: Easing.OutQuint } }
                             }
 
                             Text {
@@ -796,8 +672,6 @@ Item {
                                 color: row.error !== "" ? root.errorColor : root.textSecondaryColor
                                 font.pixelSize: 11
                                 font.family: "Inter"
-
-                                Behavior on color { ColorAnimation { duration: 200 } }
                             }
                         }
 
@@ -846,11 +720,6 @@ Item {
                                 color: discMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.07)
                                 border.width: 1
                                 border.color: discMouse.containsMouse ? root.alpha(root.accentColor, 0.7) : root.borderColor
-                                scale: discMouse.pressed ? 0.94 : 1.0
-
-                                Behavior on color        { ColorAnimation { duration: 160 } }
-                                Behavior on border.color { ColorAnimation { duration: 160 } }
-                                Behavior on scale        { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
 
                                 Text {
                                     id: discText
@@ -879,10 +748,6 @@ Item {
                                 height: 28
                                 radius: 14
                                 color: forgetMouse.containsMouse ? Qt.rgba(1, 0.36, 0.36, 0.2) : "transparent"
-                                scale: forgetMouse.pressed ? 0.9 : 1.0
-
-                                Behavior on color { ColorAnimation { duration: 160 } }
-                                Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutQuint } }
 
                                 Text {
                                     anchors.centerIn: parent
@@ -890,8 +755,6 @@ Item {
                                     font.family: "Font Awesome 6 Free Solid"
                                     font.pixelSize: 12
                                     color: forgetMouse.containsMouse ? root.errorColor : root.textSecondaryColor
-
-                                    Behavior on color { ColorAnimation { duration: 160 } }
                                 }
 
                                 MouseArea {
@@ -903,286 +766,194 @@ Item {
                                 }
                             }
                         }
-
-                        // Бегущая полоска внизу строки: только пока идёт подключение
-                        Item {
-                            id: busyTrack
-                            visible: row.isBusy
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.leftMargin: 16
-                            anchors.rightMargin: 16
-                            anchors.bottomMargin: 3
-                            height: 2
-                            clip: true
-
-                            Rectangle {
-                                id: chunk
-                                width: busyTrack.width * 0.35
-                                height: 2
-                                radius: 1
-
-                                gradient: Gradient {
-                                    orientation: Gradient.Horizontal
-                                    GradientStop { position: 0.0; color: "transparent" }
-                                    GradientStop { position: 0.5; color: root.accentColor }
-                                    GradientStop { position: 1.0; color: "transparent" }
-                                }
-
-                                NumberAnimation on x {
-                                    from: -chunk.width
-                                    to: busyTrack.width
-                                    duration: 1100
-                                    loops: Animation.Infinite
-                                    running: row.isBusy && root.shown
-                                }
-                            }
-                        }
                     }
 
                     // ----- поле пароля -----
-                    Item {
-                        id: panel
+                    // Создаётся только у раскрытой строки: у остальных его нет в памяти
+                    Loader {
+                        id: pskLoader
                         anchors.top: head.bottom
                         anchors.topMargin: 6
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        height: 78
+                        height: row.panelH
+                        active: row.expanded
+                        sourceComponent: pskPanel
 
-                        opacity: row.expanded ? 1 : 0
-                        visible: opacity > 0
-                        Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
-
-                        transform: Translate {
-                            y: row.expanded ? 0 : -8
-                            Behavior on y { NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                        }
-
-                        onVisibleChanged: {
-                            if (visible) {
-                                pskField.forceActiveFocus()
-                            } else {
-                                pskField.text = ""
+                        onActiveChanged: {
+                            if (!active) {
                                 row.showPsk = false
                                 focusScope.forceActiveFocus()
                             }
                         }
+                    }
 
-                        // Дрожание поля при неверном пароле
-                        SequentialAnimation {
-                            id: pskShake
-                            NumberAnimation { target: pskShakeT; property: "x"; to: -6; duration: 45 }
-                            NumberAnimation { target: pskShakeT; property: "x"; to: 5; duration: 60 }
-                            NumberAnimation { target: pskShakeT; property: "x"; to: -3; duration: 55 }
-                            NumberAnimation { target: pskShakeT; property: "x"; to: 0; duration: 45 }
-                        }
+                    Component {
+                        id: pskPanel
 
-                        Rectangle {
-                            id: pskBox
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.right: connectBtn.left
-                            anchors.rightMargin: 8
-                            height: 42
-                            radius: 14
-                            color: "#111111"
-                            border.width: pskField.activeFocus ? 2 : 1
-                            border.color: row.error !== "" ? root.errorColor
-                                : (pskField.activeFocus ? root.accentColor : root.borderColor)
+                        Item {
+                            property alias field: pskField
 
-                            transform: Translate { id: pskShakeT }
+                            Component.onCompleted: pskField.forceActiveFocus()
 
-                            Behavior on border.color { ColorAnimation { duration: 220; easing.type: Easing.OutQuint } }
-
-                            // Свечение при фокусе
                             Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: -3
-                                radius: 17
-                                color: "transparent"
-                                border.width: 3
-                                border.color: row.error !== "" ? root.errorColor : root.accentColor
-                                opacity: pskField.activeFocus ? 0.22 : 0
-                                Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                            }
-
-                            Text {
-                                id: keyIcon
+                                id: pskBox
+                                anchors.top: parent.top
                                 anchors.left: parent.left
-                                anchors.leftMargin: 14
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "\uf084"
-                                font.family: "Font Awesome 6 Free Solid"
-                                font.pixelSize: 13
-                                color: pskField.activeFocus ? root.accentColor : root.textDisabledColor
+                                anchors.right: connectBtn.left
+                                anchors.rightMargin: 8
+                                height: 42
+                                radius: 14
+                                color: "#111111"
+                                border.width: pskField.activeFocus ? 2 : 1
+                                border.color: row.error !== "" ? root.errorColor
+                                    : (pskField.activeFocus ? root.accentColor : root.borderColor)
 
-                                Behavior on color { ColorAnimation { duration: 250 } }
-                            }
+                                Text {
+                                    id: keyIcon
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "\uf084"
+                                    font.family: "Font Awesome 6 Free Solid"
+                                    font.pixelSize: 13
+                                    color: pskField.activeFocus ? root.accentColor : root.textDisabledColor
+                                }
 
-                            TextInput {
-                                id: pskField
-                                anchors.left: keyIcon.right
-                                anchors.leftMargin: 10
-                                anchors.right: eyeBtn.left
-                                anchors.rightMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: root.textColor
-                                font.pixelSize: 14
-                                font.family: "Inter"
-                                echoMode: row.showPsk ? TextInput.Normal : TextInput.Password
-                                passwordCharacter: "•"
-                                maximumLength: 64
-                                clip: true
-                                selectByMouse: true
+                                TextInput {
+                                    id: pskField
+                                    anchors.left: keyIcon.right
+                                    anchors.leftMargin: 10
+                                    anchors.right: eyeBtn.left
+                                    anchors.rightMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: root.textColor
+                                    font.pixelSize: 14
+                                    font.family: "Inter"
+                                    echoMode: row.showPsk ? TextInput.Normal : TextInput.Password
+                                    passwordCharacter: "•"
+                                    maximumLength: 64
+                                    clip: true
+                                    selectByMouse: true
 
-                                onTextChanged: if (row.error !== "") row.error = ""
-                                onAccepted: row.submit()
+                                    onTextChanged: if (row.error !== "") row.error = ""
+                                    onAccepted: row.submit()
 
-                                Keys.onEscapePressed: function(event) {
-                                    root.expandedNet = null
-                                    event.accepted = true
+                                    Keys.onEscapePressed: function(event) {
+                                        root.expandedNet = null
+                                        event.accepted = true
+                                    }
+
+                                    Text {
+                                        anchors.fill: parent
+                                        visible: pskField.text === ""
+                                        text: "Пароль"
+                                        color: root.textDisabledColor
+                                        font.pixelSize: 14
+                                        font.family: "Inter"
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
                                 }
 
                                 Text {
-                                    anchors.fill: parent
-                                    visible: pskField.text === ""
-                                    text: "Пароль"
-                                    color: root.textDisabledColor
+                                    id: eyeBtn
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: row.showPsk ? "\uf070" : "\uf06e"
+                                    font.family: "Font Awesome 6 Free Solid"
                                     font.pixelSize: 14
-                                    font.family: "Inter"
-                                    verticalAlignment: Text.AlignVCenter
+                                    color: eyeMouse.containsMouse ? root.textColor : root.textSecondaryColor
+
+                                    MouseArea {
+                                        id: eyeMouse
+                                        anchors.fill: parent
+                                        anchors.margins: -6
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: row.showPsk = !row.showPsk
+                                    }
                                 }
                             }
 
-                            Text {
-                                id: eyeBtn
+                            Rectangle {
+                                id: connectBtn
+                                anchors.top: parent.top
                                 anchors.right: parent.right
-                                anchors.rightMargin: 14
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: row.showPsk ? "\uf070" : "\uf06e"
-                                font.family: "Font Awesome 6 Free Solid"
-                                font.pixelSize: 14
-                                color: eyeMouse.containsMouse ? root.textColor : root.textSecondaryColor
+                                width: 116
+                                height: 42
+                                radius: 14
+                                color: root.accentColor
+                                opacity: row.isBusy ? 0.75 : 1.0
 
-                                Behavior on color { ColorAnimation { duration: 160 } }
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: !row.isBusy
+                                    text: "Подключить"
+                                    color: "#000000"
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                    font.family: "Inter"
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: row.isBusy
+                                    text: "\uf110"
+                                    font.family: "Font Awesome 6 Free Solid"
+                                    font.pixelSize: 15
+                                    color: "#000000"
+
+                                    RotationAnimator on rotation {
+                                        from: 0
+                                        to: 360
+                                        duration: 900
+                                        loops: Animation.Infinite
+                                        running: row.isBusy && root.shown
+                                    }
+                                }
 
                                 MouseArea {
-                                    id: eyeMouse
                                     anchors.fill: parent
-                                    anchors.margins: -6
-                                    hoverEnabled: true
+                                    enabled: !row.isBusy
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: row.showPsk = !row.showPsk
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            id: connectBtn
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            width: 116
-                            height: 42
-                            radius: 14
-                            opacity: row.isBusy ? 0.75 : 1.0
-                            scale: connectMouse.pressed ? 0.96 : (connectMouse.containsMouse ? 1.03 : 1.0)
-
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: root.accentColor }
-                                GradientStop { position: 1.0; color: Qt.lighter(root.accentColor, 1.15) }
-                            }
-
-                            Behavior on scale   { NumberAnimation { duration: 160; easing.type: Easing.OutQuint } }
-                            Behavior on opacity { NumberAnimation { duration: 160 } }
-
-                            // Блик, как у выбранной строки лаунчера
-                            Rectangle {
-                                anchors.top: parent.top
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                height: parent.height * 0.55
-                                radius: 14
-                                gradient: Gradient {
-                                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.22) }
-                                    GradientStop { position: 1.0; color: "transparent" }
+                                    onClicked: row.submit()
                                 }
                             }
 
+                            // Подсказка или ошибка под полем
                             Text {
-                                anchors.centerIn: parent
-                                visible: !row.isBusy
-                                text: "Подключить"
-                                color: "#000000"
-                                font.pixelSize: 12
-                                font.weight: Font.Bold
+                                anchors.left: parent.left
+                                anchors.leftMargin: 4
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 2
+                                text: row.error !== ""
+                                    ? row.error
+                                    : (root.secLabel(row.sec) + " · от " + row.minPsk + " симв.")
+                                color: row.error !== "" ? root.errorColor : root.textSecondaryColor
+                                font.pixelSize: 11
                                 font.family: "Inter"
                             }
 
                             Text {
-                                anchors.centerIn: parent
-                                visible: row.isBusy
-                                text: "\uf110"
-                                font.family: "Font Awesome 6 Free Solid"
-                                font.pixelSize: 15
-                                color: "#000000"
+                                visible: row.isKnown
+                                anchors.right: parent.right
+                                anchors.rightMargin: 4
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 2
+                                text: "Забыть сеть"
+                                color: forgetLinkMouse.containsMouse ? root.errorColor : root.textSecondaryColor
+                                font.pixelSize: 11
+                                font.family: "Inter"
 
-                                RotationAnimator on rotation {
-                                    from: 0
-                                    to: 360
-                                    duration: 900
-                                    loops: Animation.Infinite
-                                    running: row.isBusy && root.shown
+                                MouseArea {
+                                    id: forgetLinkMouse
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: row.forgetNet()
                                 }
-                            }
-
-                            MouseArea {
-                                id: connectMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                enabled: !row.isBusy
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: row.submit()
-                            }
-                        }
-
-                        // Подсказка или ошибка под полем
-                        Text {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 4
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 2
-                            text: row.error !== ""
-                                ? row.error
-                                : (root.secLabel(row.sec) + " · от " + row.minPsk + " симв.")
-                            color: row.error !== "" ? root.errorColor : root.textSecondaryColor
-                            font.pixelSize: 11
-                            font.family: "Inter"
-
-                            Behavior on color { ColorAnimation { duration: 200 } }
-                        }
-
-                        Text {
-                            visible: row.isKnown
-                            anchors.right: parent.right
-                            anchors.rightMargin: 4
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 2
-                            text: "Забыть сеть"
-                            color: forgetLinkMouse.containsMouse ? root.errorColor : root.textSecondaryColor
-                            font.pixelSize: 11
-                            font.family: "Inter"
-
-                            Behavior on color { ColorAnimation { duration: 160 } }
-
-                            MouseArea {
-                                id: forgetLinkMouse
-                                anchors.fill: parent
-                                anchors.margins: -4
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: row.forgetNet()
                             }
                         }
                     }
@@ -1197,8 +968,7 @@ Item {
                 anchors.rightMargin: 6
                 height: 14
                 z: 2
-                opacity: root.listReady && netList.contentY > 2 ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 200 } }
+                visible: root.listReady && netList.contentY > 2
 
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: "#000000" }
@@ -1213,8 +983,7 @@ Item {
                 anchors.rightMargin: 6
                 height: 18
                 z: 2
-                opacity: root.listReady && (netList.contentHeight - netList.contentY - netList.height) > 2 ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 200 } }
+                visible: root.listReady && (netList.contentHeight - netList.contentY - netList.height) > 2
 
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: "transparent" }
@@ -1238,35 +1007,15 @@ Item {
                 id: emptyState
                 anchors.centerIn: parent
                 width: 220
-                height: 210
+                height: 140
                 visible: !root.listReady || root.sorted.length === 0
 
                 Item {
                     id: radar
-                    width: 140
-                    height: 140
+                    width: 72
+                    height: 72
                     anchors.top: parent.top
                     anchors.horizontalCenter: parent.horizontalCenter
-
-                    Repeater {
-                        model: 3
-
-                        Rectangle {
-                            required property int index
-                            readonly property real p: (root.pulse + index / 3) % 1
-
-                            anchors.centerIn: parent
-                            width: 140
-                            height: 140
-                            radius: 70
-                            color: "transparent"
-                            border.width: 1.5
-                            border.color: root.accentColor
-                            visible: root.searching
-                            scale: 0.4 + p * 0.6
-                            opacity: root.searching ? (1 - p) * 0.55 : 0
-                        }
-                    }
 
                     Rectangle {
                         anchors.centerIn: parent
@@ -1277,8 +1026,6 @@ Item {
                         border.width: 1
                         border.color: root.searching ? root.alpha(root.accentColor, 0.5) : root.borderColor
 
-                        Behavior on border.color { ColorAnimation { duration: 300 } }
-
                         Text {
                             anchors.centerIn: parent
                             text: root.emptyIcon
@@ -1286,8 +1033,6 @@ Item {
                             font.pixelSize: 26
                             color: root.searching ? root.accentColor : root.textDisabledColor
                             opacity: root.searching ? 1 : 0.6
-
-                            Behavior on color { ColorAnimation { duration: 300 } }
                         }
                     }
                 }
