@@ -16,18 +16,23 @@ Item {
     readonly property string iriswallBin: Quickshell.env("HOME") + "/.local/bin/iriswall"
     readonly property string fallbackDir: Quickshell.env("HOME") + "/Pictures/Wallpapers"
 
-    property bool ready: false       // индекс синхронизирован с текущими обоями
-    property bool syncing: false
-    property bool snap: false        // true: прыжок к индексу без докрутки
+    property bool ready: false       // список собран и выбор стоит на текущих обоях
+    property bool syncing: false     // true: прыжок к индексу без анимации и без звука
     property string dirPath: ""
     property string currentPath: ""
 
-    readonly property color surfaceColor: theme && theme.colors ? theme.colors.surface : "#1A1F26"
     readonly property color textColor: theme && theme.colors ? theme.colors.text : "#FFFFFF"
     readonly property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
     readonly property color textSecondaryColor: theme && theme.colors ? theme.colors.textSecondary : "#AAAAAA"
+    readonly property color textDisabledColor: theme && theme.colors ? theme.colors.textDisabled : "#666666"
 
     signal close()
+
+    // ===== Геометрия карточек =====
+    readonly property int cardW: 176
+    readonly property int nameH: 24
+    readonly property int cardH: Math.round(cardW * 9 / 16) + nameH
+    readonly property int liftY: -8
 
     // ===== Появление =====
     // Loader создаёт виджет уже активным, поэтому включаем на следующем кадре
@@ -49,11 +54,17 @@ Item {
         statusProc.running = true
         Qt.callLater(function() {
             root.appeared = true
-            focusScope.forceActiveFocus()
+            searchInput.forceActiveFocus()
         })
     }
 
-    // ===== Логика =====
+    // ===== Данные =====
+    // _all: все обои папки с готовым именем в нижнем регистре (собирается один раз
+    // на изменение папки); filtered: результат поиска, на него смотрит ListView
+    property var _all: []
+    property var filtered: []
+    readonly property int count: filtered.length
+
     function expandHome(p) {
         var home = Quickshell.env("HOME")
         if (p === "~") return home
@@ -73,26 +84,59 @@ Item {
         }
         dirPath = expandHome(dir !== "" ? dir : fallbackDir)
         currentPath = cur !== "" ? expandHome(cur) : ""
-        syncIndex()
+        if (folderModel.status === FolderListModel.Ready)
+            Qt.callLater(root.rebuildAll)
     }
 
-    // Мгновенно ставит карусель на текущие обои (без прокрутки с начала списка)
-    function syncIndex() {
-        if (folderModel.count === 0) return
-        var idx = 0
-        for (var i = 0; i < folderModel.count; i++) {
-            if (folderModel.get(i, "filePath") === currentPath) {
-                idx = i
-                break
-            }
+    function rebuildAll() {
+        var n = folderModel.count
+        var out = []
+        for (var i = 0; i < n; i++) {
+            var file = folderModel.get(i, "fileName")
+            out.push({
+                path: folderModel.get(i, "filePath"),
+                url: folderModel.get(i, "fileUrl"),
+                name: file.replace(/\.[^.]+$/, ""),
+                lower: file.toLowerCase()
+            })
         }
-        syncing = true
-        snap = true
-        pathView.currentIndex = idx
-        pathView.positionViewAtIndex(idx, PathView.Center)
-        snap = false
-        syncing = false
-        ready = true
+        root._all = out
+        root.refreshKeepSelection()
+    }
+
+    function selectedPath() {
+        var w = root.filtered[listView.currentIndex]
+        return w ? w.path : ""
+    }
+
+    function refreshKeepSelection() {
+        var s = root.selectedPath()
+        root.refilter(s !== "" ? s : root.currentPath)
+    }
+
+    // Фильтр по имени файла; выбранными остаются обои preferPath, если они остались в списке
+    function refilter(preferPath) {
+        var q = searchInput.text.toLowerCase().trim()
+        var src = root._all
+        var out = []
+        var idx = 0
+        for (var i = 0; i < src.length; i++) {
+            var w = src[i]
+            if (q !== "" && w.lower.indexOf(q) === -1)
+                continue
+            if (w.path === preferPath)
+                idx = out.length
+            out.push(w)
+        }
+
+        root.syncing = true
+        root.filtered = out
+        if (out.length > 0) {
+            listView.currentIndex = idx
+            listView.positionViewAtIndex(idx, ListView.Center)
+        }
+        root.syncing = false
+        root.ready = true
     }
 
     function apply(path) {
@@ -105,8 +149,8 @@ Item {
     }
 
     function applyCurrent() {
-        if (folderModel.count === 0) return
-        apply(folderModel.get(pathView.currentIndex, "filePath"))
+        var w = root.filtered[listView.currentIndex]
+        if (w) root.apply(w.path)
     }
 
     Process {
@@ -128,7 +172,9 @@ Item {
         showDirs: false
         showDotAndDotDot: false
         sortField: FolderListModel.Name
-        onStatusChanged: if (status === FolderListModel.Ready) root.syncIndex()
+        // Qt.callLater склеивает вызовы: статус и число файлов меняются подряд
+        onStatusChanged: if (status === FolderListModel.Ready) Qt.callLater(root.rebuildAll)
+        onCountChanged: if (status === FolderListModel.Ready) Qt.callLater(root.rebuildAll)
     }
 
     // ===== Фон =====
@@ -151,344 +197,235 @@ Item {
         }
     }
 
-    FocusScope {
-        id: focusScope
-        anchors.fill: parent
-
-        Keys.onEscapePressed: event => { root.close(); event.accepted = true }
-        Keys.onLeftPressed: event => { pathView.decrementCurrentIndex(); event.accepted = true }
-        Keys.onRightPressed: event => { pathView.incrementCurrentIndex(); event.accepted = true }
-        Keys.onReturnPressed: event => { root.applyCurrent(); event.accepted = true }
+    // ===== Поиск + счётчик =====
+    Item {
+        id: searchRow
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.topMargin: 14
+        anchors.leftMargin: 18
+        anchors.rightMargin: 18
+        height: 30
 
         Text {
-            id: title
-            anchors.top: parent.top
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.topMargin: 14
-            text: "Wallpapers"
-            color: root.textColor
-            font.pixelSize: 15
-            font.weight: Font.DemiBold
-            font.family: "CaskaydiaCove Nerd Font"
-
-            opacity: root.shown ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutQuint } }
-
-            transform: Translate {
-                y: root.shown ? 0 : -10
-                Behavior on y { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
-            }
-        }
-
-        PathView {
-            id: pathView
-            anchors.top: title.bottom
-            anchors.bottom: parent.bottom
+            id: searchIcon
             anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.topMargin: 8
-            anchors.bottomMargin: 30
-            anchors.leftMargin: 56
-            anchors.rightMargin: 56
-
-            clip: true
-            model: folderModel
-            pathItemCount: 5
-            preferredHighlightBegin: 0.5
-            preferredHighlightEnd: 0.5
-            highlightMoveDuration: root.snap ? 0 : 450
-            snapMode: PathView.SnapToItem
-
-            // пока индекс не выставлен, карусель скрыта, чтобы не мелькал первый элемент
-            opacity: root.ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
-
-            path: Path {
-                startX: -pathView.width * 0.35
-                startY: pathView.height / 2
-
-                PathAttribute { name: "itemScale"; value: 0.6 }
-                PathAttribute { name: "itemOpacity"; value: 0.35 }
-                PathAttribute { name: "itemZ"; value: 0 }
-
-                PathLine { x: pathView.width / 2; y: pathView.height / 2 }
-
-                PathAttribute { name: "itemScale"; value: 1.0 }
-                PathAttribute { name: "itemOpacity"; value: 1.0 }
-                PathAttribute { name: "itemZ"; value: 10 }
-
-                PathLine { x: pathView.width * 1.35; y: pathView.height / 2 }
-
-                PathAttribute { name: "itemScale"; value: 0.6 }
-                PathAttribute { name: "itemOpacity"; value: 0.35 }
-                PathAttribute { name: "itemZ"; value: 0 }
-            }
-
-            delegate: Item {
-                id: delegateItem
-
-                required property int index
-                required property string filePath
-                required property string fileName
-                required property url fileUrl
-
-                // карточка: широкое превью 16:9 + строка с именем
-                readonly property real cardW: pathView.width * 0.52
-                width: cardW
-                height: (cardW - 16) * 9 / 16 + 8 + 26
-
-                readonly property bool isCurrent: PathView.isCurrentItem
-                readonly property bool isHovered: cardMouse.containsMouse
-                readonly property bool isApplied: filePath === root.currentPath
-                readonly property string baseName: fileName.replace(/\.[^.]+$/, "")
-
-                property real pulse: 1.0
-                // Нажатие отдельным свойством: Behavior не конфликтует с пульсацией
-                property real pressScale: cardMouse.pressed && isCurrent ? 0.98 : 1.0
-                Behavior on pressScale { NumberAnimation { duration: 150; easing.type: Easing.OutQuint } }
-
-                scale: PathView.itemScale !== undefined ? PathView.itemScale : 0.6
-                opacity: PathView.itemOpacity !== undefined ? PathView.itemOpacity : 0.35
-                z: PathView.itemZ !== undefined ? PathView.itemZ : 0
-
-                rotation: isHovered && !isCurrent ? (cardMouse.mouseX - width / 2) * 0.02 : 0
-                Behavior on rotation { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
-
-                // Пульсация только у текущей карточки и пока меню открыто
-                SequentialAnimation {
-                    running: delegateItem.isCurrent && root.shown
-                    loops: Animation.Infinite
-                    onRunningChanged: if (!running) delegateItem.pulse = 1.0
-
-                    NumberAnimation { target: delegateItem; property: "pulse"; from: 1.0; to: 1.015; duration: 2000; easing.type: Easing.InOutSine }
-                    NumberAnimation { target: delegateItem; property: "pulse"; from: 1.015; to: 1.0; duration: 2000; easing.type: Easing.InOutSine }
-                }
-
-                Rectangle {
-                    id: card
-                    anchors.fill: parent
-                    radius: 14
-                    color: root.surfaceColor
-                    border.width: delegateItem.isCurrent ? 2 : 0
-                    border.color: root.accentColor
-
-                    scale: delegateItem.pulse * delegateItem.pressScale
-
-                    Behavior on border.width { NumberAnimation { duration: 280; easing.type: Easing.OutQuint } }
-                    Behavior on border.color { ColorAnimation { duration: 280; easing.type: Easing.OutQuint } }
-
-                    // Превью 16:9 со скруглением в шейдере, без offscreen-буфера
-                    ClippingRectangle {
-                        id: previewArea
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.margins: 8
-                        height: width * 9 / 16
-                        radius: 9
-                        color: "#111111"
-
-                        Image {
-                            anchors.fill: parent
-                            source: delegateItem.fileUrl
-                            // Qt декодирует сразу в уменьшенном виде: превью почти ничего не весит
-                            sourceSize.width: 400
-                            sourceSize.height: 225
-                            fillMode: Image.PreserveAspectCrop
-                            asynchronous: true
-                            cache: false
-                            opacity: status === Image.Ready ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
-                        }
-
-                        // Галочка у применённых обоев
-                        Rectangle {
-                            visible: delegateItem.isApplied
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.margins: 5
-                            width: 18
-                            height: 18
-                            radius: 9
-                            color: root.accentColor
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "\uf00c"
-                                color: "#000000"
-                                font.pixelSize: 10
-                                font.family: "CaskaydiaCove Nerd Font"
-                            }
-                        }
-                    }
-
-                    Text {
-                        anchors.top: previewArea.bottom
-                        anchors.bottom: parent.bottom
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideMiddle
-                        text: delegateItem.baseName
-                        color: root.textColor
-                        font.pixelSize: 11
-                        font.weight: Font.DemiBold
-                        font.family: "JetBrains Mono"
-
-                        opacity: delegateItem.isCurrent ? 1 : 0.7
-                        Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                    }
-
-                    MouseArea {
-                        id: cardMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-
-                        onClicked: {
-                            if (delegateItem.isCurrent) root.apply(delegateItem.filePath)
-                            else pathView.currentIndex = delegateItem.index
-                        }
-                    }
-                }
-            }
-
-            onCurrentIndexChanged: {
-                if (root.syncing || !root.ready || !root.shown) return
-                if (root.soundManager) root.soundManager.play("click.wav")
-            }
-
-            WheelHandler {
-                onWheel: event => {
-                    if (event.angleDelta.y > 0) pathView.decrementCurrentIndex()
-                    else if (event.angleDelta.y < 0) pathView.incrementCurrentIndex()
-                }
-            }
+            anchors.verticalCenter: parent.verticalCenter
+            text: "\uf002"
+            color: root.textSecondaryColor
+            font.pixelSize: 13
+            font.family: "CaskaydiaCove Nerd Font"
         }
 
         Text {
-            anchors.centerIn: pathView
-            visible: folderModel.status === FolderListModel.Ready && folderModel.count === 0
-            text: "Нет обоев в " + root.dirPath
+            id: counter
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: (root.count === 0 ? 0 : listView.currentIndex + 1) + "/" + root.count
             color: root.textSecondaryColor
-            font.pixelSize: 12
+            font.pixelSize: 11
             font.family: "JetBrains Mono"
         }
 
-        // Затемнение краёв
-        Rectangle {
-            anchors.left: parent.left
-            anchors.top: pathView.top
-            anchors.bottom: pathView.bottom
-            width: 56
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "#000000" }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
-
-        Rectangle {
-            anchors.right: parent.right
-            anchors.top: pathView.top
-            anchors.bottom: pathView.bottom
-            width: 56
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 1.0; color: "#000000" }
-            }
-        }
-
-        // Стрелки: один компонент вместо двух копий
-        component Arrow: Text {
-            id: arrow
-
-            property int dir: -1   // -1 влево, 1 вправо
-            signal clicked()
-
-            anchors.verticalCenter: pathView.verticalCenter
+        TextInput {
+            id: searchInput
+            anchors.left: searchIcon.right
+            anchors.leftMargin: 10
+            anchors.right: counter.left
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
             color: root.textColor
-            font.pixelSize: 20
-            font.family: "CaskaydiaCove Nerd Font"
-            opacity: mouse.containsMouse ? 1 : 0.4
-            scale: mouse.pressed ? 0.9 : 1.0
+            font.pixelSize: 14
+            clip: true
+            selectByMouse: true
 
-            // x при anchors.left/right игнорируется, поэтому через transform
-            transform: Translate {
-                x: mouse.containsMouse ? arrow.dir * 3 : 0
-                Behavior on x { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
+            onTextChanged: root.refilter("")
+            onAccepted: root.applyCurrent()
+
+            Keys.onEscapePressed: function(event) {
+                if (text !== "") text = ""
+                else root.close()
+                event.accepted = true
+            }
+            Keys.onLeftPressed: function(event) {
+                listView.decrementCurrentIndex()
+                event.accepted = true
+            }
+            Keys.onRightPressed: function(event) {
+                listView.incrementCurrentIndex()
+                event.accepted = true
             }
 
-            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
-            Behavior on scale   { NumberAnimation { duration: 150; easing.type: Easing.OutQuint } }
-
-            MouseArea {
-                id: mouse
+            Text {
                 anchors.fill: parent
-                anchors.margins: -12
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: arrow.clicked()
+                text: "Search wallpapers..."
+                color: root.textDisabledColor
+                font.pixelSize: 14
+                verticalAlignment: Text.AlignVCenter
+                visible: searchInput.text === ""
+            }
+        }
+    }
+
+    // ===== Карточки обоев =====
+    ListView {
+        id: listView
+        anchors.top: searchRow.bottom
+        anchors.topMargin: 8
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 26
+        anchors.left: parent.left
+        anchors.right: parent.right
+
+        orientation: ListView.Horizontal
+        clip: true
+        spacing: 14
+        model: root.filtered
+        interactive: false
+        boundsBehavior: Flickable.StopAtBounds
+
+        // пока выбор не выставлен, список скрыт, чтобы не мелькал первый элемент
+        opacity: root.ready ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
+
+        // Выбранная карточка всегда по центру
+        highlightRangeMode: ListView.StrictlyEnforceRange
+        preferredHighlightBegin: (width - root.cardW) / 2
+        preferredHighlightEnd: (width + root.cardW) / 2
+        highlightMoveDuration: root.syncing ? 0 : 220
+
+        onCurrentIndexChanged: {
+            if (root.syncing || !root.ready || !root.shown) return
+            if (root.soundManager) root.soundManager.play("click.wav")
+        }
+
+        WheelHandler {
+            onWheel: event => {
+                var d = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                if (d > 0) listView.decrementCurrentIndex()
+                else if (d < 0) listView.incrementCurrentIndex()
             }
         }
 
-        Arrow {
-            anchors.left: parent.left
-            anchors.leftMargin: 20
-            dir: -1
-            text: "\uf060"
-            onClicked: pathView.decrementCurrentIndex()
-        }
+        delegate: Item {
+            id: d
 
-        Arrow {
-            anchors.right: parent.right
-            anchors.rightMargin: 20
-            dir: 1
-            text: "\uf061"
-            onClicked: pathView.incrementCurrentIndex()
-        }
+            required property var modelData
+            required property int index
 
-        // Окно из 9 полосок, которое сдвигается вслед за выбранным индексом
-        Row {
-            id: dots
-            anchors.bottom: parent.bottom
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottomMargin: 14
-            spacing: 8
+            width: root.cardW
+            height: listView.height
 
-            readonly property int visibleCount: Math.min(folderModel.count, 9)
-            readonly property int start: Math.max(0, Math.min(pathView.currentIndex - 4, folderModel.count - visibleCount))
+            readonly property bool isCurrent: ListView.isCurrentItem
+            readonly property bool isApplied: modelData.path === root.currentPath
 
-            opacity: root.shown && root.ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutQuint } }
+            Item {
+                id: card
+                width: parent.width
+                height: root.cardH
+                anchors.verticalCenter: parent.verticalCenter
 
-            Repeater {
-                model: dots.visibleCount
+                // Выбранная карточка приподнимается, предыдущая так же плавно
+                // опускается обратно: все свойства идут одной кривой и длительностью
+                anchors.verticalCenterOffset: d.isCurrent ? root.liftY : 0
+                opacity: d.isCurrent ? 1 : 0.55
 
-                Rectangle {
-                    required property int index
-                    readonly property bool isActive: (dots.start + index) === pathView.currentIndex
+                Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on opacity      { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
 
-                    width: isActive ? 18 : 6
-                    height: 6
-                    radius: 3
-                    color: isActive ? root.accentColor : Qt.rgba(1, 1, 1, 0.25)
+                // Превью 16:9 со скруглением в шейдере, без offscreen-буфера
+                ClippingRectangle {
+                    id: previewArea
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: width * 9 / 16
+                    radius: 12
+                    color: "#111111"
 
-                    Behavior on width { NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
-                    Behavior on color { ColorAnimation { duration: 320; easing.type: Easing.OutQuint } }
-
-                    MouseArea {
+                    Image {
                         anchors.fill: parent
-                        anchors.margins: -4
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: pathView.currentIndex = dots.start + parent.index
+                        source: d.modelData.url
+                        // Qt декодирует сразу в уменьшенном виде: превью почти ничего не весит
+                        sourceSize.width: 320
+                        sourceSize.height: 180
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                        opacity: status === Image.Ready ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
+                    }
+
+                    // Галочка у применённых обоев
+                    Rectangle {
+                        visible: d.isApplied
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: 5
+                        width: 16
+                        height: 16
+                        radius: 8
+                        color: root.accentColor
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "\uf00c"
+                            color: "#000000"
+                            font.pixelSize: 9
+                            font.family: "CaskaydiaCove Nerd Font"
+                        }
+                    }
+                }
+
+                Text {
+                    anchors.top: previewArea.bottom
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideMiddle
+                    text: d.modelData.name
+                    color: root.textColor
+                    font.pixelSize: 11
+                    font.weight: d.isCurrent ? Font.Bold : Font.Normal
+                    font.family: "JetBrains Mono"
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (d.isCurrent) root.applyCurrent()
+                        else listView.currentIndex = d.index
                     }
                 }
             }
         }
+    }
+
+    // ===== Пустой результат =====
+    Text {
+        anchors.centerIn: listView
+        visible: root.ready && root.count === 0
+        text: root._all.length === 0 ? "Нет обоев в " + root.dirPath : "Nothing found"
+        color: root.textSecondaryColor
+        font.pixelSize: 12
+        font.family: "JetBrains Mono"
+    }
+
+    // ===== Подсказка =====
+    Text {
+        anchors.right: parent.right
+        anchors.rightMargin: 18
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 10
+        text: "Enter to apply"
+        color: root.textDisabledColor
+        font.pixelSize: 10
+        font.family: "JetBrains Mono"
     }
 }

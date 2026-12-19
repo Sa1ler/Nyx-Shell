@@ -27,42 +27,98 @@ Item {
     }
 
     // ===== Цвета =====
-    readonly property color textColor: theme && theme.colors ? theme.colors.text : "#FFFFFF"
-    readonly property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
+    readonly property var colors: theme && theme.colors ? theme.colors : null
+    readonly property color textColor: colors ? colors.text : "#FFFFFF"
+    readonly property color textSecondaryColor: colors ? colors.textSecondary : "#AAAAAA"
+    readonly property color textDisabledColor: colors ? colors.textDisabled : "#666666"
+    readonly property color accentColor: colors ? colors.accent : "#5B9BFF"
 
-    // ===== Данные: берём из ThemeManager, без процессов =====
-    // ThemeManager уже отдаёт список, отсортированный по имени файла, поэтому
-    // копия и повторная сортировка не нужны
-    readonly property var themesList: themeManager && themeManager.themes ? themeManager.themes : []
+    // ===== Геометрия карточек =====
+    readonly property int cardW: 128
+    readonly property int cardH: 80
+    readonly property int swatchCount: 6
+    readonly property var fillKeys: ["accent", "text", "textSecondary", "surfaceSelected", "border", "background"]
 
-    property int currentIndex: 0
-    property bool isFirstChange: true
+    // ===== Данные =====
+    // ThemeManager отдаёт список, уже отсортированный по имени файла
+    readonly property var allThemes: themeManager && themeManager.themes ? themeManager.themes : []
+    readonly property string appliedFile: themeManager && themeManager.currentTheme ? themeManager.currentTheme : ""
 
-    function syncCurrent() {
-        if (!themeManager || !themeManager.currentTheme) return
-        for (var i = 0; i < themesList.length; i++) {
-            if (themesList[i].file === themeManager.currentTheme) {
-                isFirstChange = true
-                pathView.currentIndex = i
-                currentIndex = i
-                return
-            }
-        }
-    }
+    property var filtered: []
+    property bool syncing: false      // true: прыжок к индексу без анимации и без звука
+    readonly property int count: filtered.length
 
-    onThemesListChanged: Qt.callLater(syncCurrent)
+    onAllThemesChanged: Qt.callLater(root.refreshKeepSelection)
 
     Component.onCompleted: {
         Qt.callLater(function() {
+            root.refilter(root.appliedFile)
             root.appeared = true
-            root.syncCurrent()
-            focusScope.forceActiveFocus()
+            searchInput.forceActiveFocus()
         })
     }
 
+    function selectedFile() {
+        var t = root.filtered[listView.currentIndex]
+        return t ? t.file : ""
+    }
+
+    function refreshKeepSelection() {
+        root.refilter(root.selectedFile())
+    }
+
+    // Фильтр по имени и имени файла; выбранной остаётся preferFile, если он остался в списке
+    function refilter(preferFile) {
+        var q = searchInput.text.toLowerCase().trim()
+        var src = root.allThemes
+        var out = []
+        var idx = 0
+        for (var i = 0; i < src.length; i++) {
+            var t = src[i]
+            if (q !== "" && t.name.toLowerCase().indexOf(q) === -1
+                         && t.file.toLowerCase().indexOf(q) === -1)
+                continue
+            if (t.file === preferFile)
+                idx = out.length
+            out.push(t)
+        }
+
+        root.syncing = true
+        root.filtered = out
+        if (out.length > 0) {
+            listView.currentIndex = idx
+            listView.positionViewAtIndex(idx, ListView.Center)
+        }
+        root.syncing = false
+    }
+
+    // Цвета-точки: дополнительные цвета темы (красный, зелёный и т.п.), если они есть;
+    // недостающие добираются из основных
+    function swatchesOf(c) {
+        var out = []
+        if (!c)
+            return out
+        var def = root.themeManager ? root.themeManager.defaultColors : null
+        for (var k in c) {
+            if (def && Object.prototype.hasOwnProperty.call(def, k))
+                continue
+            out.push(c[k])
+            if (out.length === root.swatchCount)
+                return out
+        }
+        var keys = root.fillKeys
+        for (var i = 0; i < keys.length && out.length < root.swatchCount; i++)
+            out.push(c[keys[i]])
+        return out
+    }
+
     function applyCurrent() {
-        if (!themeManager || themesList.length === 0) return
-        themeManager.loadTheme(themesList[currentIndex].file)
+        if (!themeManager || root.count === 0)
+            return
+        var t = root.filtered[listView.currentIndex]
+        if (!t)
+            return
+        themeManager.loadTheme(t.file)
         if (soundManager) soundManager.play("out.wav")
         close()
     }
@@ -87,420 +143,222 @@ Item {
         }
     }
 
-    FocusScope {
-        id: focusScope
-        anchors.fill: parent
-
-        Keys.onEscapePressed: event => { root.close(); event.accepted = true }
-        Keys.onLeftPressed: event => { pathView.decrementCurrentIndex(); event.accepted = true }
-        Keys.onRightPressed: event => { pathView.incrementCurrentIndex(); event.accepted = true }
-        Keys.onReturnPressed: event => { root.applyCurrent(); event.accepted = true }
+    // ===== Поиск + счётчик =====
+    Item {
+        id: searchRow
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.topMargin: 14
+        anchors.leftMargin: 18
+        anchors.rightMargin: 18
+        height: 30
 
         Text {
-            id: title
-            anchors.top: parent.top
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.topMargin: 26
-            text: "Themes"
-            color: root.textColor
-            font.pixelSize: 16
-            font.weight: Font.DemiBold
+            id: searchIcon
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: "\uf002"
+            color: root.textSecondaryColor
+            font.pixelSize: 13
             font.family: "CaskaydiaCove Nerd Font"
-
-            opacity: root.shown ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutQuint } }
-
-            transform: Translate {
-                y: root.shown ? 0 : -10
-                Behavior on y { NumberAnimation { duration: 450; easing.type: Easing.OutQuint } }
-            }
         }
 
-        PathView {
-            id: pathView
-            anchors.top: title.bottom
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
+        Text {
+            id: counter
             anchors.right: parent.right
-            anchors.topMargin: 22
-            anchors.bottomMargin: 58
-            anchors.leftMargin: 80
-            anchors.rightMargin: 80
-
-            clip: true
-            model: root.themesList
-            pathItemCount: 5
-            preferredHighlightBegin: 0.5
-            preferredHighlightEnd: 0.5
-            highlightMoveDuration: 500
-            snapMode: PathView.SnapToItem
-
-            path: Path {
-                startX: -pathView.width * 0.35
-                startY: pathView.height / 2
-
-                PathAttribute { name: "itemScale"; value: 0.6 }
-                PathAttribute { name: "itemOpacity"; value: 0.35 }
-                PathAttribute { name: "itemZ"; value: 0 }
-
-                PathLine { x: pathView.width / 2; y: pathView.height / 2 }
-
-                PathAttribute { name: "itemScale"; value: 1.0 }
-                PathAttribute { name: "itemOpacity"; value: 1.0 }
-                PathAttribute { name: "itemZ"; value: 10 }
-
-                PathLine { x: pathView.width * 1.35; y: pathView.height / 2 }
-
-                PathAttribute { name: "itemScale"; value: 0.6 }
-                PathAttribute { name: "itemOpacity"; value: 0.35 }
-                PathAttribute { name: "itemZ"; value: 0 }
-            }
-
-            delegate: Item {
-                id: delegateItem
-
-                required property var modelData
-                required property int index
-
-                width: pathView.width * 0.38
-                height: pathView.height * 0.82
-
-                readonly property bool isCurrent: PathView.isCurrentItem
-                readonly property bool isHovered: cardMouse.containsMouse
-
-                // Объект темы приходит сразу, без поиска по списку
-                readonly property var colors: modelData.colors ? modelData.colors : null
-                readonly property color bgColor: colors ? colors.background : "#181818"
-                readonly property color surfColor: colors ? colors.surface : "#1A1F26"
-                readonly property color tAccentColor: colors ? colors.accent : "#5B9BFF"
-                readonly property color tTextColor: colors ? colors.text : "#FFFFFF"
-                readonly property color tTextSecColor: colors ? colors.textSecondary : "#AAAAAA"
-                readonly property string themeName: modelData.name ? modelData.name : modelData.file
-
-                scale: PathView.itemScale !== undefined ? PathView.itemScale : 0.6
-                opacity: PathView.itemOpacity !== undefined ? PathView.itemOpacity : 0.35
-                z: PathView.itemZ !== undefined ? PathView.itemZ : 0
-
-                rotation: isHovered && !isCurrent ? (cardMouse.mouseX - width / 2) * 0.02 : 0
-                Behavior on rotation { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
-
-                Rectangle {
-                    id: card
-                    anchors.fill: parent
-                    radius: 18
-                    color: delegateItem.surfColor
-                    border.width: delegateItem.isCurrent ? 2 : 0
-                    border.color: delegateItem.tAccentColor
-                    clip: true
-
-                    Behavior on border.width { NumberAnimation { duration: 280; easing.type: Easing.OutQuint } }
-                    Behavior on border.color { ColorAnimation { duration: 280; easing.type: Easing.OutQuint } }
-
-                    // Масштаб = нажатие * пульсация: два независимых свойства
-                    property real pressScale: cardMouse.pressed && delegateItem.isCurrent ? 0.98 : 1.0
-                    property real pulse: 1.0
-                    scale: pressScale * pulse
-
-                    Behavior on pressScale { NumberAnimation { duration: 150; easing.type: Easing.OutQuint } }
-
-                    SequentialAnimation {
-                        running: delegateItem.isCurrent && root.shown
-                        loops: Animation.Infinite
-                        onRunningChanged: if (!running) card.pulse = 1.0
-
-                        NumberAnimation { target: card; property: "pulse"; from: 1.0; to: 1.015; duration: 2000; easing.type: Easing.InOutSine }
-                        NumberAnimation { target: card; property: "pulse"; from: 1.015; to: 1.0; duration: 2000; easing.type: Easing.InOutSine }
-                    }
-
-                    // ----- Превью -----
-                    Rectangle {
-                        id: previewArea
-                        anchors.top: parent.top
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.margins: 10
-                        height: parent.height * 0.48
-                        radius: 12
-                        color: delegateItem.bgColor
-                        clip: true
-
-                        Rectangle {
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: 26
-                            color: delegateItem.surfColor
-
-                            // Три точки появляются одной анимацией на весь ряд
-                            Row {
-                                id: dots
-                                anchors.left: parent.left
-                                anchors.leftMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 5
-
-                                property bool shownDots: false
-                                Component.onCompleted: shownDots = true
-
-                                opacity: shownDots ? 1 : 0
-                                scale: shownDots ? 1 : 0.5
-                                transformOrigin: Item.Left
-
-                                Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutQuint } }
-                                Behavior on scale { NumberAnimation { duration: 400; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
-
-                                Rectangle {
-                                    width: 8; height: 8; radius: 4
-                                    color: delegateItem.tAccentColor
-                                }
-                                Rectangle {
-                                    width: 8; height: 8; radius: 4
-                                    color: Qt.rgba(1, 1, 1, 0.15)
-                                }
-                                Rectangle {
-                                    width: 8; height: 8; radius: 4
-                                    color: Qt.rgba(1, 1, 1, 0.15)
-                                }
-                            }
-                        }
-
-                        Column {
-                            anchors.top: parent.top
-                            anchors.topMargin: 38
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.margins: 12
-                            spacing: 8
-
-                            Rectangle {
-                                width: parent.width * 0.7
-                                height: 10
-                                radius: 5
-                                color: delegateItem.tTextColor
-                                opacity: 0.9
-                            }
-
-                            Rectangle {
-                                width: parent.width * 0.5
-                                height: 8
-                                radius: 4
-                                color: delegateItem.tTextSecColor
-                                opacity: 0.5
-                            }
-
-                            Rectangle {
-                                id: buttonPreview
-                                width: 60
-                                height: 22
-                                radius: 11
-                                color: delegateItem.tAccentColor
-
-                                property real pulse: 1.0
-                                scale: pulse
-
-                                SequentialAnimation {
-                                    running: delegateItem.isCurrent && root.shown
-                                    loops: Animation.Infinite
-                                    onRunningChanged: if (!running) buttonPreview.pulse = 1.0
-
-                                    NumberAnimation { target: buttonPreview; property: "pulse"; from: 1.0; to: 1.05; duration: 1400; easing.type: Easing.InOutSine }
-                                    NumberAnimation { target: buttonPreview; property: "pulse"; from: 1.05; to: 1.0; duration: 1400; easing.type: Easing.InOutSine }
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "Button"
-                                    color: "#000000"
-                                    font.pixelSize: 10
-                                    font.weight: Font.DemiBold
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            anchors.bottom: parent.bottom
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: 3
-                            color: delegateItem.tAccentColor
-                            opacity: 0.8
-                        }
-                    }
-
-                    Text {
-                        id: themeNameText
-                        anchors.top: previewArea.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.topMargin: 5
-                        text: delegateItem.themeName
-                        color: delegateItem.tTextColor
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
-                        font.family: "JetBrains Mono"
-
-                        opacity: delegateItem.isCurrent ? 1 : 0.7
-                        Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
-                    }
-
-                    Row {
-                        anchors.top: themeNameText.bottom
-                        anchors.topMargin: 5
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: 8
-
-                        Repeater {
-                            model: delegateItem.colors
-                                ? [delegateItem.bgColor, delegateItem.surfColor, delegateItem.tAccentColor, delegateItem.tTextColor]
-                                : []
-
-                            Rectangle {
-                                required property color modelData
-
-                                width: 14
-                                height: 14
-                                radius: 7
-                                color: modelData
-                                border.width: 1
-                                border.color: Qt.rgba(1, 1, 1, 0.12)
-
-                                scale: delegateItem.isHovered ? 1.1 : 1.0
-                                Behavior on scale { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
-                            }
-                        }
-                    }
-
-                    MouseArea {
-                        id: cardMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-
-                        onClicked: {
-                            if (delegateItem.isCurrent)
-                                root.applyCurrent()
-                            else
-                                pathView.currentIndex = delegateItem.index
-                        }
-                    }
-                }
-            }
-
-            onCurrentIndexChanged: {
-                root.currentIndex = currentIndex
-                if (root.isFirstChange) {
-                    root.isFirstChange = false
-                    return
-                }
-                if (root.soundManager) root.soundManager.play("click.wav")
-            }
+            anchors.verticalCenter: parent.verticalCenter
+            text: (root.count === 0 ? 0 : listView.currentIndex + 1) + "/" + root.count
+            color: root.textSecondaryColor
+            font.pixelSize: 11
+            font.family: "JetBrains Mono"
         }
 
-        // Затемнение краёв
-        Rectangle {
-            anchors.left: parent.left
-            anchors.top: pathView.top
-            anchors.bottom: pathView.bottom
-            width: 80
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "#000000" }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
-
-        Rectangle {
-            anchors.right: parent.right
-            anchors.top: pathView.top
-            anchors.bottom: pathView.bottom
-            width: 80
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 1.0; color: "#000000" }
-            }
-        }
-
-        // Стрелки: один компонент вместо двух копий
-        component Arrow: Text {
-            id: arrow
-
-            property int dir: -1   // -1 влево, 1 вправо
-            signal clicked()
-
+        TextInput {
+            id: searchInput
+            anchors.left: searchIcon.right
+            anchors.leftMargin: 10
+            anchors.right: counter.left
+            anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             color: root.textColor
-            font.pixelSize: 22
-            font.family: "CaskaydiaCove Nerd Font"
-            opacity: mouse.containsMouse ? 1 : 0.4
-            scale: mouse.pressed ? 0.9 : 1.0
+            font.pixelSize: 14
+            clip: true
+            selectByMouse: true
 
-            transform: Translate {
-                x: mouse.containsMouse ? arrow.dir * 3 : 0
-                Behavior on x { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
+            onTextChanged: root.refilter("")
+            onAccepted: root.applyCurrent()
+
+            Keys.onEscapePressed: function(event) {
+                if (text !== "") text = ""
+                else root.close()
+                event.accepted = true
+            }
+            Keys.onLeftPressed: function(event) {
+                listView.decrementCurrentIndex()
+                event.accepted = true
+            }
+            Keys.onRightPressed: function(event) {
+                listView.incrementCurrentIndex()
+                event.accepted = true
             }
 
-            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
-            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutQuint } }
-
-            MouseArea {
-                id: mouse
+            Text {
                 anchors.fill: parent
-                anchors.margins: -12
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: arrow.clicked()
+                text: "Search themes..."
+                color: root.textDisabledColor
+                font.pixelSize: 14
+                verticalAlignment: Text.AlignVCenter
+                visible: searchInput.text === ""
+            }
+        }
+    }
+
+    // ===== Карточки тем =====
+    ListView {
+        id: listView
+        anchors.top: searchRow.bottom
+        anchors.topMargin: 8
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 26
+        anchors.left: parent.left
+        anchors.right: parent.right
+
+        orientation: ListView.Horizontal
+        clip: true
+        spacing: 14
+        model: root.filtered
+        interactive: false
+        boundsBehavior: Flickable.StopAtBounds
+
+        // Выбранная карточка всегда по центру
+        highlightRangeMode: ListView.StrictlyEnforceRange
+        preferredHighlightBegin: (width - root.cardW) / 2
+        preferredHighlightEnd: (width + root.cardW) / 2
+        highlightMoveDuration: root.syncing ? 0 : 220
+
+        onCurrentIndexChanged: {
+            if (root.syncing || !root.shown) return
+            if (root.soundManager) root.soundManager.play("click.wav")
+        }
+
+        WheelHandler {
+            onWheel: event => {
+                var d = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                if (d > 0) listView.decrementCurrentIndex()
+                else if (d < 0) listView.incrementCurrentIndex()
             }
         }
 
-        Arrow {
-            anchors.left: parent.left
-            anchors.leftMargin: 28
-            dir: -1
-            text: "\uf060"
-            onClicked: pathView.decrementCurrentIndex()
-        }
+        delegate: Item {
+            id: d
 
-        Arrow {
-            anchors.right: parent.right
-            anchors.rightMargin: 28
-            dir: 1
-            text: "\uf061"
-            onClicked: pathView.incrementCurrentIndex()
-        }
+            required property var modelData
+            required property int index
 
-        // Точки-индикаторы
-        Row {
-            anchors.bottom: parent.bottom
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottomMargin: 26
-            spacing: 8
+            width: root.cardW
+            height: listView.height
 
-            opacity: root.shown ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.OutQuint } }
+            readonly property bool isCurrent: ListView.isCurrentItem
+            readonly property bool isApplied: modelData.file === root.appliedFile
+            readonly property var tc: modelData.colors
+            readonly property var swatches: root.swatchesOf(modelData.colors)
 
-            Repeater {
-                model: Math.min(root.themesList.length, 10)
+            Rectangle {
+                id: card
+                width: parent.width
+                height: root.cardH
+                anchors.verticalCenter: parent.verticalCenter
+                radius: 12
+                color: d.tc ? d.tc.surface : "#1A1F26"
+                border.width: d.isCurrent ? 2 : 1
+                border.color: d.isCurrent ? (d.tc ? d.tc.accent : "#5B9BFF") : Qt.rgba(1, 1, 1, 0.06)
 
+                // Выбранная карточка приподнимается, предыдущая так же плавно
+                // опускается обратно: все свойства идут одной кривой и длительностью
+                anchors.verticalCenterOffset: d.isCurrent ? -8 : 0
+                opacity: d.isCurrent ? 1 : 0.8
+
+                Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on opacity      { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation  { duration: 380; easing.type: Easing.OutCubic } }
+
+                // Метка применённой темы
                 Rectangle {
-                    required property int index
-                    readonly property bool isActive: index === root.currentIndex
-
-                    width: isActive ? 18 : 6
+                    visible: d.isApplied
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: 7
+                    width: 6
                     height: 6
                     radius: 3
-                    color: isActive ? root.accentColor : Qt.rgba(1, 1, 1, 0.25)
+                    color: d.tc ? d.tc.accent : "#5B9BFF"
+                }
 
-                    Behavior on width { NumberAnimation { duration: 380; easing.type: Easing.OutQuint } }
-                    Behavior on color { ColorAnimation { duration: 320; easing.type: Easing.OutQuint } }
+                Row {
+                    anchors.top: parent.top
+                    anchors.topMargin: 20
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 6
 
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -4
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: pathView.currentIndex = parent.index
+                    Repeater {
+                        model: d.swatches
+
+                        Rectangle {
+                            required property string modelData
+                            width: 12
+                            height: 12
+                            radius: 6
+                            color: modelData
+                        }
+                    }
+                }
+
+                Text {
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 13
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width - 16
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    text: d.modelData.name ? d.modelData.name : d.modelData.file
+                    color: d.tc ? d.tc.text : "#FFFFFF"
+                    font.pixelSize: 10
+                    font.weight: d.isCurrent ? Font.Bold : Font.Normal
+                    font.family: "JetBrains Mono"
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (d.isCurrent) root.applyCurrent()
+                        else listView.currentIndex = d.index
                     }
                 }
             }
         }
+    }
+
+    // ===== Пустой результат =====
+    Text {
+        anchors.centerIn: listView
+        visible: root.count === 0 && root.appeared
+        text: "Nothing found"
+        color: root.textSecondaryColor
+        font.pixelSize: 13
+        font.family: "JetBrains Mono"
+    }
+
+    // ===== Подсказка =====
+    Text {
+        anchors.right: parent.right
+        anchors.rightMargin: 18
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 10
+        text: "Enter to apply"
+        color: root.textDisabledColor
+        font.pixelSize: 10
+        font.family: "JetBrains Mono"
     }
 }

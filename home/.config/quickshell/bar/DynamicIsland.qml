@@ -46,12 +46,12 @@ PanelWindow {
     // Размеры по индексу режима: [ширина, высота]
     readonly property var sizes: [
         [islandLength, capsuleHeight], // none
-        [580, 280],                    // theme
+        [580, 200],                    // theme
         [400, 340],                    // launcher
         [250, 76],                     // screenshot
         [260, 52],                     // volume
         [260, 52],                     // brightness
-        [580, 280],                    // wallpaper
+        [580, 250],                    // wallpaper
         [400, 420],                    // wifi
         [400, 420],                    // bluetooth
         [460, 200]                     // power
