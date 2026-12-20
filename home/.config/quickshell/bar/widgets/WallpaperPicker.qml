@@ -27,6 +27,7 @@ Item {
     readonly property color textDisabledColor: theme && theme.colors ? theme.colors.textDisabled : "#666666"
 
     signal close()
+    signal openSettings()
 
     // ===== Геометрия карточек =====
     readonly property int cardW: 176
@@ -417,12 +418,48 @@ Item {
         font.family: "JetBrains Mono"
     }
 
+    // ===== Кнопка настроек =====
+    Rectangle {
+        id: settingsBtn
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 8
+        width: 24
+        height: 24
+        radius: 12
+        color: settingsMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : "transparent"
+        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutQuad } }
+
+        Text {
+            id: gearIcon
+            anchors.centerIn: parent
+            text: "\uf013"
+            font.pixelSize: 13
+            font.family: "CaskaydiaCove Nerd Font"
+            color: settingsMouse.containsMouse ? root.textColor : root.textSecondaryColor
+            rotation: settingsMouse.containsMouse ? 60 : 0
+            Behavior on color    { ColorAnimation { duration: 160; easing.type: Easing.OutQuad } }
+            Behavior on rotation { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+        }
+
+        MouseArea {
+            id: settingsMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                if (root.soundManager) root.soundManager.play("click2.wav")
+                root.openSettings()
+            }
+        }
+    }
+
     // ===== Подсказка =====
     Text {
-        anchors.right: parent.right
-        anchors.rightMargin: 18
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 10
+        anchors.right: settingsBtn.left
+        anchors.rightMargin: 10
+        anchors.verticalCenter: settingsBtn.verticalCenter
         text: "Enter to apply"
         color: root.textDisabledColor
         font.pixelSize: 10

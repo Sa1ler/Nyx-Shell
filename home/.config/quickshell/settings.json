@@ -1,6 +1,6 @@
 {
   "theme": {
-    "current": "golden"
+    "current": "year"
   },
   "launcher": {
     "maxResults": 20,
@@ -10,7 +10,7 @@
       "Firefox": 82,
       "Files": 8,
       "Terminal": 23,
-      "Telegram": 18,
+      "Telegram": 19,
       "Happ": 64,
       "Bluetooth Manager": 1,
       "btop++": 2,
@@ -18,7 +18,7 @@
       "Visual Studio Code": 26,
       "About Xfce": 1,
       "CMake": 2,
-      "OBS Studio": 6,
+      "OBS Studio": 7,
       "Teams for Linux": 5,
       "ONLYOFFICE": 2,
       "LibreOffice": 1,
@@ -28,7 +28,7 @@
       "Chromium": 10,
       "Ghostty": 2,
       "kitty": 1,
-      "Расширенная конфигурация сети": 2
+      "Расширенная конфигурация сети": 3
     }
   },
   "settings": {

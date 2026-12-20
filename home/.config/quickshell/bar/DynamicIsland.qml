@@ -37,6 +37,7 @@ PanelWindow {
     readonly property int modeWifi: 7
     readonly property int modeBluetooth: 8
     readonly property int modePower: 9
+    readonly property int modeSettings: 10
 
     property int currentMode: modeNone
     readonly property bool anyModeActive: currentMode !== modeNone
@@ -54,7 +55,8 @@ PanelWindow {
         [580, 250],                    // wallpaper
         [400, 420],                    // wifi
         [400, 420],                    // bluetooth
-        [460, 200]                     // power
+        [460, 200],                    // power
+        [460, 290]                     // settings
     ]
 
     readonly property int targetWidth: sizes[currentMode][0]
@@ -97,7 +99,8 @@ PanelWindow {
         wallpaper: modeWallpaper,
         wifi: modeWifi,
         bluetooth: modeBluetooth,
-        power: modePower
+        power: modePower,
+        settings: modeSettings
     })
 
     // hasOwnProperty вместо `in`: имена вроде "toString" из IPC не должны проходить
@@ -310,6 +313,23 @@ PanelWindow {
                     theme: root.theme
                     soundManager: root.soundManager
                     active: root.currentMode === root.modeWallpaper
+                    enabled: active
+                    onClose: root.currentMode = root.modeNone
+                    onOpenSettings: root.currentMode = root.modeSettings
+                }
+            }
+
+            FadeLoader {
+                anchors.fill: parent
+                anchors.margins: 12
+                shown: root.currentMode === root.modeSettings
+                sourceComponent: SettingsPopup {
+                    anchors.fill: parent
+                    theme: root.theme
+                    themeManager: root.themeManager
+                    soundManager: root.soundManager
+                    settingsManager: root.settingsManager
+                    active: root.currentMode === root.modeSettings
                     enabled: active
                     onClose: root.currentMode = root.modeNone
                 }
