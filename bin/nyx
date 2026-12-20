@@ -14,7 +14,6 @@ SETTINGS="$QS_DIR/settings.json"
 THEMES_DIR="$QS_DIR/themes"
 IPC_BAR="bar"          # шелл, в котором живёт IpcHandler "topbar"
 IPC_CC="controlcenter" # шелл центра управления (IpcHandler "controlcenter")
-IPC_ST="settings"      # шелл окна настроек (IpcHandler "settings")
 
 
 # ---------- утилиты ----------
@@ -156,36 +155,12 @@ cmd_ipc() {
     qs -c "$sh" ipc call "$@"
 }
 
-# окно настроек: nyx settings [open|close|toggle]  (по умолчанию toggle)
-cmd_settings() {
-    local act="${1:-toggle}"
-    case "$act" in
-        open|close|toggle) ;;
-        *) echo "использование: nyx settings [open|close|toggle]" >&2; exit 1 ;;
-    esac
-
-    if ! is_running "$IPC_ST"; then
-        # закрывать нечего: шелл не запущен
-        [ "$act" = close ] && return 0
-        cmd_start "$IPC_ST"
-        # ждём, пока поднимется IPC (до ~2 секунд)
-        local i
-        for i in $(seq 1 20); do
-            qs -c "$IPC_ST" ipc show >/dev/null 2>&1 && break
-            sleep 0.1
-        done
-    fi
-    qs -c "$IPC_ST" ipc call settings "$act"
-}
-
-# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel|settings
+# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel
 cmd_toggle() {
-    local m="${1:?режим: launcher theme wallpaper screenshot wifi bluetooth power panel settings}"
+    local m="${1:?режим: launcher theme wallpaper screenshot wifi bluetooth power panel}"
     if [ "$m" = panel ]; then
         is_running "$IPC_CC" || cmd_start "$IPC_CC"
         qs -c "$IPC_CC" ipc call controlcenter toggle panel
-    elif [ "$m" = settings ]; then
-        cmd_settings toggle
     else
         qs -c "$IPC_BAR" ipc call topbar toggle "$m"
     fi
@@ -195,8 +170,6 @@ cmd_close() {
     local m="${1:?режим}"
     if [ "$m" = panel ]; then
         qs -c "$IPC_CC" ipc call controlcenter close panel
-    elif [ "$m" = settings ]; then
-        cmd_settings close
     else
         qs -c "$IPC_BAR" ipc call topbar close "$m"
     fi
@@ -294,9 +267,8 @@ nyx: управление Quickshell и системой
   nyx log <шелл>               логи шелла
   nyx ipc [шелл] <target> <функция> [арг]   вызов IPC (без аргументов: список)
 
-  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel|settings>   открыть/закрыть панель
+  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel>   открыть/закрыть панель
   nyx close  <режим>
-  nyx settings [open|close|toggle]   окно настроек (по умолчанию toggle)
 
   nyx theme [имя]              показать или сменить тему
   nyx dnd   [on|off]           не беспокоить (без аргумента: переключить)
@@ -331,7 +303,6 @@ case "${1:-help}" in
     night)  shift; cmd_night  "$@" ;;
     sound)  shift; cmd_sound  "$@" ;;
     volume|vol) shift; cmd_volume "$@" ;;
-    settings|set) shift; cmd_settings "$@" ;;
     mem)    cmd_mem ;;
     libs)   cmd_libs ;;
     install) shift; cmd_install "$@" ;;
