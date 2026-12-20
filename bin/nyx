@@ -14,6 +14,7 @@ SETTINGS="$QS_DIR/settings.json"
 THEMES_DIR="$QS_DIR/themes"
 IPC_BAR="bar"          # шелл, в котором живёт IpcHandler "topbar"
 IPC_CC="controlcenter" # шелл центра управления (IpcHandler "controlcenter")
+IPC_ST="settings"      # шелл окна настроек (IpcHandler "settings")
 
 
 # ---------- утилиты ----------
@@ -155,12 +156,36 @@ cmd_ipc() {
     qs -c "$sh" ipc call "$@"
 }
 
-# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel
+# окно настроек: nyx settings [open|close|toggle]  (по умолчанию toggle)
+cmd_settings() {
+    local act="${1:-toggle}"
+    case "$act" in
+        open|close|toggle) ;;
+        *) echo "использование: nyx settings [open|close|toggle]" >&2; exit 1 ;;
+    esac
+
+    if ! is_running "$IPC_ST"; then
+        # закрывать нечего: шелл не запущен
+        [ "$act" = close ] && return 0
+        cmd_start "$IPC_ST"
+        # ждём, пока поднимется IPC (до ~2 секунд)
+        local i
+        for i in $(seq 1 20); do
+            qs -c "$IPC_ST" ipc show >/dev/null 2>&1 && break
+            sleep 0.1
+        done
+    fi
+    qs -c "$IPC_ST" ipc call settings "$act"
+}
+
+# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel|settings
 cmd_toggle() {
-    local m="${1:?режим: launcher theme wallpaper screenshot wifi bluetooth power panel}"
+    local m="${1:?режим: launcher theme wallpaper screenshot wifi bluetooth power panel settings}"
     if [ "$m" = panel ]; then
         is_running "$IPC_CC" || cmd_start "$IPC_CC"
         qs -c "$IPC_CC" ipc call controlcenter toggle panel
+    elif [ "$m" = settings ]; then
+        cmd_settings toggle
     else
         qs -c "$IPC_BAR" ipc call topbar toggle "$m"
     fi
@@ -170,6 +195,8 @@ cmd_close() {
     local m="${1:?режим}"
     if [ "$m" = panel ]; then
         qs -c "$IPC_CC" ipc call controlcenter close panel
+    elif [ "$m" = settings ]; then
+        cmd_settings close
     else
         qs -c "$IPC_BAR" ipc call topbar close "$m"
     fi
@@ -189,9 +216,33 @@ cmd_theme() {
     echo "тема: $1"
 }
 
-# nyx dnd [on|off]   /   nyx night [on|off]
+# nyx dnd [on|off]   /   nyx night [on|off]   /   nyx sound [on|off]
 cmd_dnd()   { toggle_bool '.notifications.dnd' "${1:-}"; }
 cmd_night() { toggle_bool '.display.nightMode' "${1:-}"; }
+cmd_sound() { toggle_bool '.settings.soundEffects' "${1:-}"; }
+
+# nyx volume          -> текущая громкость звуков интерфейса
+# nyx volume <0-100>  -> задать
+# nyx volume +N|-N    -> изменить на N
+cmd_volume() {
+    need_jq
+    local cur new tmp arg="${1:-}"
+    cur=$(jq -r '.settings.soundVolume' "$SETTINGS")
+    if [ -z "$arg" ]; then
+        echo "громкость звуков: ${cur}%"
+        return
+    fi
+    case "$arg" in
+        +[0-9]*|-[0-9]*) new=$((cur + arg)) ;;
+        *[!0-9]*) echo "использование: nyx volume [0-100|+N|-N]" >&2; exit 1 ;;
+        *) new=$arg ;;
+    esac
+    [ "$new" -lt 0 ] && new=0
+    [ "$new" -gt 100 ] && new=100
+    tmp=$(mktemp "$SETTINGS.XXXXXX")
+    jq --argjson v "$new" '.settings.soundVolume = $v' "$SETTINGS" > "$tmp" && mv "$tmp" "$SETTINGS"
+    echo "громкость звуков: ${new}%"
+}
 
 setting_set() {       # setting_set '<jq-выражение с $v>' <значение>
     local tmp; tmp=$(mktemp "$SETTINGS.XXXXXX")
@@ -243,12 +294,15 @@ nyx: управление Quickshell и системой
   nyx log <шелл>               логи шелла
   nyx ipc [шелл] <target> <функция> [арг]   вызов IPC (без аргументов: список)
 
-  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power>   открыть/закрыть панель острова
+  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel|settings>   открыть/закрыть панель
   nyx close  <режим>
+  nyx settings [open|close|toggle]   окно настроек (по умолчанию toggle)
 
   nyx theme [имя]              показать или сменить тему
   nyx dnd   [on|off]           не беспокоить (без аргумента: переключить)
   nyx night [on|off]           ночной режим
+  nyx sound [on|off]           звуки интерфейса
+  nyx volume [0-100|+N|-N]     громкость звуков интерфейса
 
   nyx mem                      PSS/приватная память
   nyx libs                     лишние Qt-библиотеки в процессах
@@ -275,6 +329,9 @@ case "${1:-help}" in
     theme)  shift; cmd_theme  "$@" ;;
     dnd)    shift; cmd_dnd    "$@" ;;
     night)  shift; cmd_night  "$@" ;;
+    sound)  shift; cmd_sound  "$@" ;;
+    volume|vol) shift; cmd_volume "$@" ;;
+    settings|set) shift; cmd_settings "$@" ;;
     mem)    cmd_mem ;;
     libs)   cmd_libs ;;
     install) shift; cmd_install "$@" ;;
