@@ -69,7 +69,7 @@
   "swipe_navigation": false,
   "templates_dir": null,
   "terminal": "ghostty",
-  "theme": "custom:year",
+  "theme": "custom:golden",
   "type_ahead": true,
   "type_to_filter": false,
   "view_mode": "List",
