@@ -10,7 +10,8 @@ Item {
 
     readonly property int currentWorkspace: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1
 
-    readonly property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
+    property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
+    Behavior on accentColor { ColorAnimation { duration: 500 } }
     readonly property color inactiveColor: theme && theme.colors ? theme.colors.textSecondary : "#888888"
 
     implicitWidth: contentRow.implicitWidth
@@ -54,7 +55,7 @@ Item {
                     anchors.centerIn: parent
                     width: 6
                     height: slot.isActive ? 16 : (slot.isHovered ? 12 : 8)
-                    radius: 2
+                    radius: width / 2
                     color: slot.isActive ? root.accentColor : root.inactiveColor
                     opacity: slot.isActive ? 1.0 : (slot.isHovered ? 0.9 : 0.4)
 

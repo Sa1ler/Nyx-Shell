@@ -30,11 +30,12 @@ Item {
     readonly property int signalStrength:
         activeNet ? Math.min(4, Math.floor(activeNet.signalStrength * 5)) : 0
 
-    readonly property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
+    property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
+    Behavior on accentColor { ColorAnimation { duration: 500 } }
     readonly property color inactiveColor: theme && theme.colors ? theme.colors.textSecondary : "#666666"
 
     implicitWidth: wifiBars.implicitWidth
-    implicitHeight: 18
+    implicitHeight: 15
 
     Row {
         id: wifiBars
@@ -49,10 +50,10 @@ Item {
 
                 anchors.bottom: parent.bottom
                 width: 3
-                height: 6 + index * 4
-                radius: 1
+                height: 6 + index * 3
+                radius: width / 2
                 color: isActive ? root.accentColor : root.inactiveColor
-                opacity: isActive ? 1.0 : 0.3
+                opacity: isActive ? 1.0 : 0.35
             }
         }
     }
