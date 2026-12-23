@@ -49,7 +49,9 @@ Item {
 
     function setVolume(percent) {
         if (!audio) return
-        audio.volume = Math.max(0, Math.min(100, Math.round(percent))) / 100
+        const target = Math.max(0, Math.min(100, Math.round(percent)))
+        // При перетаскивании не шлём в PipeWire одно и то же значение повторно
+        if (Math.round(audio.volume * 100) !== target) audio.volume = target / 100
     }
 
     function changeVolume(delta) {
