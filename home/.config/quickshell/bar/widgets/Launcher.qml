@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 
 Item {
@@ -143,6 +142,14 @@ Item {
         return Quickshell.iconPath(icon, true)
     }
 
+    // Enter раньше, чем сработал debounce: сначала обновить список,
+    // иначе запустится приложение из старых результатов
+    function flushSearch() {
+        if (!debounce.running) return
+        debounce.stop()
+        refilter()
+    }
+
     function activateIndex(i) {
         if (i < 0 || i >= results.length) return
         var entry = results[i]
@@ -153,16 +160,26 @@ Item {
     }
 
     function navigateUp() {
+        flushSearch()
         if (appsListView.currentIndex > 0)
             appsListView.currentIndex--
     }
 
     function navigateDown() {
+        flushSearch()
         if (appsListView.currentIndex < appsListView.count - 1)
             appsListView.currentIndex++
     }
 
-    function applyCurrent() { activateIndex(appsListView.currentIndex) }
+    function applyCurrent() {
+        flushSearch()
+        activateIndex(appsListView.currentIndex)
+    }
+
+    // Открыли снова, пока панель ещё не успела выгрузиться
+    onActiveChanged: if (active) Qt.callLater(searchInput.forceActiveFocus)
+
+    property point lastMouse: Qt.point(-1, -1)
 
     // ===== ЧЁРНЫЙ ФОН =====
     Rectangle {
@@ -313,6 +330,7 @@ Item {
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
+            cacheBuffer: 88     // по две строки запаса вместо значения по умолчанию
 
             highlightFollowsCurrentItem: true
             highlightRangeMode: ListView.ApplyRange
@@ -383,10 +401,12 @@ Item {
 
             displaced: Transition {
                 NumberAnimation { properties: "y"; duration: 300; easing.type: Easing.OutQuint }
+                NumberAnimation { properties: "opacity,scale"; to: 1; duration: 200 }
             }
 
             move: Transition {
                 NumberAnimation { properties: "y"; duration: 300; easing.type: Easing.OutQuint }
+                NumberAnimation { properties: "opacity,scale"; to: 1; duration: 200 }
             }
 
             delegate: Item {
@@ -516,7 +536,12 @@ Item {
                         }
 
                         // Только реальное движение мыши: прокрутка и клавиши не перебивают выбор
-                        onPositionChanged: appsListView.currentIndex = delegateRoot.index
+                        onPositionChanged: function(mouse) {
+                            var p = mapToItem(root, mouse.x, mouse.y)
+                            if (p.x === root.lastMouse.x && p.y === root.lastMouse.y) return
+                            root.lastMouse = p
+                            appsListView.currentIndex = delegateRoot.index
+                        }
                     }
                 }
             }
@@ -571,24 +596,49 @@ Item {
                     }
                 }
             }
+        }
 
-            // === Скроллбар ===
-            ScrollBar.vertical: ScrollBar {
-                id: vbar
-                width: 6
-                policy: ScrollBar.AsNeeded
-                hoverEnabled: true
+        // === Скроллбар ===
+        MouseArea {
+            id: vbar
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 6
+            visible: appsListView.visibleArea.heightRatio < 1
+            hoverEnabled: true
+            preventStealing: true
 
-                contentItem: Rectangle {
-                    radius: 3
-                    color: vbar.pressed || vbar.hovered ? root.accentColor : root.surfaceHoverColor
-                    opacity: vbar.pressed || vbar.hovered ? 0.9 : 0.6
-                    scale: vbar.pressed || vbar.hovered ? 1.2 : 1.0
+            readonly property bool engaged: pressed || containsMouse
+            property real grab: 0
 
-                    Behavior on color { ColorAnimation { duration: 200 } }
-                    Behavior on opacity { NumberAnimation { duration: 200 } }
-                    Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
-                }
+            onPressed: function(mouse) {
+                var inside = mouse.y - thumb.y
+                grab = inside >= 0 && inside <= thumb.height ? inside : thumb.height / 2
+                drag_(mouse.y)
+            }
+            onPositionChanged: function(mouse) { if (pressed) drag_(mouse.y) }
+
+            function drag_(y) {
+                var max = Math.max(0, appsListView.contentHeight - appsListView.height)
+                var pos = (y - grab) / height * appsListView.contentHeight
+                appsListView.contentY = appsListView.originY + Math.max(0, Math.min(max, pos))
+            }
+
+            Rectangle {
+                id: thumb
+                x: 2
+                width: 2
+                radius: 1
+                y: Math.max(0, appsListView.visibleArea.yPosition) * vbar.height
+                height: appsListView.visibleArea.heightRatio * vbar.height
+                color: vbar.engaged ? root.accentColor : root.surfaceHoverColor
+                opacity: vbar.engaged ? 0.9 : 0.6
+                scale: vbar.engaged ? 1.2 : 1.0
+
+                Behavior on color { ColorAnimation { duration: 200 } }
+                Behavior on opacity { NumberAnimation { duration: 200 } }
+                Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
             }
         }
     }

@@ -11,9 +11,7 @@ Item {
 
     signal close()
 
-    // Без анимаций появления: просто показываем/скрываем
-    visible: active
-
+    // Видимостью управляет остров: панель плавно гаснет вместе с ним
     // ===== Цвета =====
     readonly property var colors: theme && theme.colors ? theme.colors : null
     readonly property color textColor: colors ? colors.text : "#FFFFFF"
@@ -29,7 +27,6 @@ Item {
     // Производные цвета считаются один раз, а не в каждой строке списка
     readonly property color hoverFillColor: alpha(surfaceHoverColor, 0.7)
     readonly property color connFillColor: alpha(accentColor, 0.15)
-    readonly property color connBorderColor: alpha(accentColor, 0.55)
     readonly property color buttonFillColor: alpha(textColor, 0.1)
     readonly property color buttonHoverColor: alpha(textColor, 0.18)
 
@@ -175,21 +172,23 @@ Item {
         width: 44
         height: 24
         radius: 12
-        color: checked ? root.accentColor : "#1A1A1A"
-        border.width: 1
-        border.color: checked ? root.accentColor : root.borderColor
+        color: checked ? root.accentColor : root.buttonFillColor
         opacity: allowed ? 1 : 0.4
+        Behavior on color { ColorAnimation { duration: 220 } }
 
         Rectangle {
             y: 3
             x: tg.checked ? tg.width - width - 3 : 3
-            width: 18
+            width: tgMouse.pressed ? 22 : 18
             height: 18
             radius: 9
             color: tg.checked ? "#000000" : root.textSecondaryColor
+            Behavior on x     { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
+            Behavior on width { NumberAnimation { duration: 120 } }
         }
 
         MouseArea {
+            id: tgMouse
             anchors.fill: parent
             anchors.margins: -4
             enabled: tg.allowed
@@ -208,6 +207,13 @@ Item {
             Icon {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.emptyIcon
+                SequentialAnimation on opacity {
+                    running: root.searching && root.active
+                    loops: Animation.Infinite
+                    alwaysRunToEnd: true
+                    NumberAnimation { to: 0.25; duration: 650; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 1;    duration: 650; easing.type: Easing.InOutSine }
+                }
                 font.family: root.emptyFont
                 font.pixelSize: 28
                 color: root.searching ? root.accentColor : root.textDisabledColor
@@ -230,17 +236,12 @@ Item {
         }
     }
 
-    // ===== Фон =====
-    Rectangle {
+    // Клик по пустому месту (фон и рамку рисует сам остров)
+    MouseArea {
         anchors.fill: parent
-        radius: 20
-        color: "#000000"
-        border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.08)
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
+        onClicked: {
+            if (root.expandedNet !== null) root.expandedNet = null
+            else root.close()
         }
     }
 
@@ -289,15 +290,24 @@ Item {
             anchors.rightMargin: 18
             height: 48
 
-            Icon {
+            Rectangle {
                 id: hero
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: "\uf293"
-                font.family: "Font Awesome 6 Brands"
-                font.pixelSize: 22
-                color: root.connectedNow ? root.accentColor
-                     : (root.btOn ? root.textSecondaryColor : root.textDisabledColor)
+                width: 40
+                height: 40
+                radius: 20
+                color: root.connectedNow ? root.connFillColor : root.buttonFillColor
+                Behavior on color { ColorAnimation { duration: 250 } }
+
+                Icon {
+                    anchors.centerIn: parent
+                    text: "\uf293"
+                    font.family: "Font Awesome 6 Brands"
+                    font.pixelSize: 18
+                    color: root.connectedNow ? root.accentColor
+                         : (root.btOn ? root.textSecondaryColor : root.textDisabledColor)
+                }
             }
 
             Column {
@@ -313,7 +323,6 @@ Item {
                     color: root.textColor
                     font.pixelSize: 16
                     font.weight: Font.DemiBold
-                    font.family: "CaskaydiaCove Nerd Font"
                 }
 
                 Label {
@@ -375,6 +384,38 @@ Item {
                 visible: root.listReady
                 model: ScriptModel { values: root.listReady ? root.sorted : [] }
 
+                highlightFollowsCurrentItem: false
+                highlight: Rectangle {
+                    width: devList.width
+                    height: 50
+                    radius: 16
+                    color: root.hoverFillColor
+                    visible: devList.currentItem !== null
+                    y: devList.currentItem ? devList.currentItem.y + devList.currentItem.groupH : 0
+                    Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                }
+
+                // Строки появляются лесенкой и плавно меняются местами
+                add: Transition {
+                    id: addTransition
+                    SequentialAnimation {
+                        PropertyAction { property: "opacity"; value: 0 }
+                        PauseAnimation { duration: Math.max(0, Math.min(addTransition.ViewTransition.index, 6)) * 35 }
+                        ParallelAnimation {
+                            NumberAnimation { property: "opacity"; to: 1; duration: 220 }
+                            NumberAnimation { property: "x"; from: 28; to: 0; duration: 320; easing.type: Easing.OutCubic }
+                        }
+                    }
+                }
+                remove: Transition {
+                    NumberAnimation { property: "opacity"; to: 0; duration: 140 }
+                }
+                displaced: Transition {
+                    NumberAnimation { properties: "x,y"; duration: 280; easing.type: Easing.OutCubic }
+                    NumberAnimation { property: "opacity"; to: 1; duration: 200 }
+                }
+                move: displaced
+
                 delegate: Item {
                     id: row
 
@@ -390,7 +431,6 @@ Item {
                            || dev.state === BluetoothDeviceState.Connecting
                            || dev.state === BluetoothDeviceState.Disconnecting)
                         : false
-                    readonly property bool isCurrent: ListView.isCurrentItem
                     readonly property bool hasBattery: dev ? dev.batteryAvailable : false
 
                     readonly property string group: root.groupOf(dev)
@@ -512,9 +552,9 @@ Item {
                         anchors.topMargin: 8
                         anchors.left: parent.left
                         anchors.leftMargin: 8
-                        text: row.showGroup ? row.group.toUpperCase() : ""
+                        text: row.showGroup ? row.group : ""
                         color: root.textDisabledColor
-                        font.pixelSize: 10
+                        font.pixelSize: 11
                         font.weight: Font.DemiBold
                     }
 
@@ -526,11 +566,9 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         height: 50
-                        radius: 14
-                        color: row.isConnected ? root.connFillColor
-                             : (row.isCurrent ? root.hoverFillColor : "transparent")
-                        border.width: row.isConnected ? 1 : 0
-                        border.color: root.connBorderColor
+                        radius: 16
+                        color: row.isConnected ? root.connFillColor : "transparent"
+                        Behavior on color { ColorAnimation { duration: 220 } }
 
                         MouseArea {
                             anchors.fill: parent
@@ -544,6 +582,13 @@ Item {
                         // Иконка типа устройства
                         Icon {
                             id: devIcon
+                            SequentialAnimation on opacity {
+                                running: row.isBusy && root.active
+                                loops: Animation.Infinite
+                                alwaysRunToEnd: true
+                                NumberAnimation { to: 0.25; duration: 420; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1;    duration: 420; easing.type: Easing.InOutSine }
+                            }
                             anchors.left: parent.left
                             anchors.leftMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
@@ -623,7 +668,10 @@ Item {
                 visible: root.listReady && devList.contentHeight > devList.height
                 anchors.right: parent.right
                 width: 3
+                radius: 1.5
                 color: root.alpha(root.accentColor, 0.5)
+                opacity: devList.moving ? 1 : 0.35
+                Behavior on opacity { NumberAnimation { duration: 200 } }
                 y: devList.visibleArea.yPosition * devList.height
                 height: Math.max(20, devList.visibleArea.heightRatio * devList.height)
             }

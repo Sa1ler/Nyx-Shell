@@ -1,34 +1,35 @@
 {
   "theme": {
-    "current": "golden"
+    "current": "year"
   },
   "launcher": {
     "maxResults": 20,
     "searchDebounce": 100,
     "showIcons": true,
     "usageRanks": {
-      "Firefox": 87,
+      "Firefox": 94,
       "Files": 8,
       "Terminal": 23,
-      "Telegram": 20,
-      "Happ": 67,
+      "Telegram": 23,
+      "Happ": 73,
       "Bluetooth Manager": 1,
       "btop++": 2,
       "Ski": 4,
       "Visual Studio Code": 26,
       "About Xfce": 1,
       "CMake": 2,
-      "OBS Studio": 7,
-      "Teams for Linux": 5,
+      "OBS Studio": 8,
+      "Teams for Linux": 9,
       "ONLYOFFICE": 2,
       "LibreOffice": 1,
       "LibreOffice Base": 1,
-      "LibreOffice Writer": 2,
-      "Сведения о Xfce": 1,
+      "LibreOffice Writer": 3,
+      "Сведения о Xfce": 2,
       "Chromium": 12,
       "Ghostty": 2,
       "kitty": 1,
-      "Расширенная конфигурация сети": 4
+      "Расширенная конфигурация сети": 4,
+      "Axiom": 3
     }
   },
   "settings": {

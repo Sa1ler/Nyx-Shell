@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 
 Item {
     id: root
@@ -58,6 +59,9 @@ Item {
         })
     }
 
+    // Открыли снова, пока панель ещё не успела выгрузиться
+    onActiveChanged: if (active) Qt.callLater(searchInput.forceActiveFocus)
+
     function selectedFile() {
         var t = root.filtered[listView.currentIndex]
         return t ? t.file : ""
@@ -86,6 +90,7 @@ Item {
         root.syncing = true
         root.filtered = out
         if (out.length > 0) {
+            listView.forceLayout()
             listView.currentIndex = idx
             listView.positionViewAtIndex(idx, ListView.Center)
         }
@@ -227,7 +232,9 @@ Item {
         orientation: ListView.Horizontal
         clip: true
         spacing: 14
-        model: root.filtered
+        // ScriptModel пересоздаёт только изменившиеся карточки, а не все на каждую букву
+        model: ScriptModel { values: root.filtered }
+        cacheBuffer: root.cardW + spacing   // по одной карточке запаса
         interactive: false
         boundsBehavior: Flickable.StopAtBounds
 
@@ -243,10 +250,14 @@ Item {
         }
 
         WheelHandler {
+            // Тачпад шлёт много мелких событий: копим до одного «щелчка» (120)
+            property real accumulated: 0
             onWheel: event => {
-                var d = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
-                if (d > 0) listView.decrementCurrentIndex()
-                else if (d < 0) listView.incrementCurrentIndex()
+                accumulated += event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                if (Math.abs(accumulated) < 120) return
+                if (accumulated > 0) listView.decrementCurrentIndex()
+                else listView.incrementCurrentIndex()
+                accumulated = 0
             }
         }
 
@@ -279,9 +290,9 @@ Item {
                 anchors.verticalCenterOffset: d.isCurrent ? -8 : 0
                 opacity: d.isCurrent ? 1 : 0.8
 
-                Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                Behavior on opacity      { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                Behavior on border.color { ColorAnimation  { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on anchors.verticalCenterOffset { enabled: !root.syncing; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on opacity      { enabled: !root.syncing; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on border.color { enabled: !root.syncing; ColorAnimation  { duration: 380; easing.type: Easing.OutCubic } }
 
                 // Метка применённой темы
                 Rectangle {

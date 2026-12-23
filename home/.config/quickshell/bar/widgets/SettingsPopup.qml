@@ -53,6 +53,11 @@ Item {
     property bool favoritesOnly: false
     property bool recursive: false
     property var monitors: []          // [{ name, path }]
+    property var monitorNames: []      // меняется только при подключении/отключении
+    // содержимое файлов iriswall
+    property string configText: ""
+    property string favText: ""
+    property string banText: ""
     property var pinned: []            // имена мониторов со своими обоями
     property var favorites: []
     property var banned: []
@@ -85,16 +90,19 @@ Item {
     }
 
     // ===== Чтение состояния =====
-    function refresh() { if (!stateProc.running) stateProc.running = true }
+    function refresh() {
+        if (!stateProc.running) stateProc.running = true
+        configFile.reload()
+        favFile.reload()
+        banFile.reload()
+    }
 
     function lines(block) {
         return block.split("\n").filter(function(l) { return l !== "" })
     }
 
-    function parseState(out) {
+    function parseState(status) {
         if (busy) return
-        var parts = out.split(/^@@(?:config|fav|ban)\n/m)
-        var status = parts[0] || ""
         daemonRunning = /^current=/m.test(status)
         if (!daemonRunning) return
 
@@ -116,7 +124,17 @@ Item {
         paused = values.paused === "true"
         randomOrder = values.random === "true"
 
-        var config = parts[1] || ""
+        setIfChanged("monitors", mons)
+        setIfChanged("monitorNames", mons.map(function(m) { return m.name }))
+        applyFiles()
+
+        if (monitor !== "" && !mons.some(function(m) { return m.name === monitor }))
+            monitor = ""
+    }
+
+    function applyFiles() {
+        if (busy || !daemonRunning) return
+        var config = configText
         favoritesOnly = /^favorites_only\s*=\s*true/m.test(config)
         recursive = /^recursive\s*=\s*true/m.test(config)
 
@@ -130,12 +148,8 @@ Item {
 
         // списки меняем только при отличиях, чтобы не сбрасывать прокрутку
         setIfChanged("pinned", pins)
-        setIfChanged("monitors", mons)
-        setIfChanged("favorites", lines(parts[2] || ""))
-        setIfChanged("banned", lines(parts[3] || ""))
-
-        if (monitor !== "" && !mons.some(function(m) { return m.name === monitor }))
-            monitor = ""
+        setIfChanged("favorites", lines(favText))
+        setIfChanged("banned", lines(banText))
     }
 
     function setIfChanged(name, value) {
@@ -221,14 +235,32 @@ Item {
 
     Process {
         id: stateProc
-        command: ["sh", "-c",
-            '"$1" status || exit 0; echo "@@config"; cat "$2/config.toml"; echo; '
-            + 'echo "@@fav"; cat "$2/favorites.txt" 2>/dev/null; echo; '
-            + 'echo "@@ban"; cat "$2/banned.txt" 2>/dev/null',
-            "sh", root.iriswallBin, root.configDir]
+        command: [root.iriswallBin, "status"]
         stdout: StdioCollector {
             onStreamFinished: root.parseState(text)
         }
+    }
+
+    FileView {
+        id: configFile
+        path: root.configDir + "/config.toml"
+        printErrors: false
+        onLoaded: { root.configText = text(); root.applyFiles() }
+        onLoadFailed: { root.configText = ""; root.applyFiles() }
+    }
+    FileView {
+        id: favFile
+        path: root.configDir + "/favorites.txt"
+        printErrors: false
+        onLoaded: { root.favText = text(); root.applyFiles() }
+        onLoadFailed: { root.favText = ""; root.applyFiles() }
+    }
+    FileView {
+        id: banFile
+        path: root.configDir + "/banned.txt"
+        printErrors: false
+        onLoaded: { root.banText = text(); root.applyFiles() }
+        onLoadFailed: { root.banText = ""; root.applyFiles() }
     }
 
     Process {
@@ -278,6 +310,9 @@ Item {
             root.forceActiveFocus()
         })
     }
+
+    // Открыли снова, пока панель ещё не успела выгрузиться
+    onActiveChanged: if (active) { refresh(); Qt.callLater(root.forceActiveFocus) }
 
     Keys.onEscapePressed: function(event) {
         root.close()
@@ -570,16 +605,16 @@ Item {
                     }
 
                     Repeater {
-                        model: root.monitors
+                        model: root.monitorNames
 
                         delegate: Chip {
-                            required property var modelData
+                            required property string modelData
 
                             pal: root.pal
-                            icon: root.pinned.indexOf(modelData.name) !== -1 ? "\uf08d" : ""
-                            label: modelData.name
-                            highlighted: root.monitor === modelData.name
-                            onClicked: root.monitor = modelData.name
+                            icon: root.pinned.indexOf(modelData) !== -1 ? "\uf08d" : ""
+                            label: modelData
+                            highlighted: root.monitor === modelData
+                            onClicked: root.monitor = modelData
                         }
                     }
                 }
@@ -776,117 +811,123 @@ Item {
                     anchors.bottom: parent.bottom
 
                     // ----- Эффекты -----
-                    Column {
+                    Loader {
                         anchors.fill: parent
-                        spacing: 8
-                        visible: root.tab === 0
+                        active: root.tab === 0
+                        sourceComponent: Column {
+                            anchors.fill: parent
+                            spacing: 8
 
-                        Chip {
-                            width: parent.width
-                            height: 34
-                            pal: root.pal
-                            icon: "\uf074"
-                            label: "Random effect each time"
-                            highlighted: root.currentEffect === "random"
-                            onClicked: root.setEffect("random")
-                        }
+                            Chip {
+                                width: parent.width
+                                height: 34
+                                pal: root.pal
+                                icon: "\uf074"
+                                label: "Random effect each time"
+                                highlighted: root.currentEffect === "random"
+                                onClicked: root.setEffect("random")
+                            }
 
-                        Grid {
-                            id: effectGrid
-                            width: parent.width
-                            columns: 2
-                            spacing: 6
+                            Grid {
+                                id: effectGrid
+                                width: parent.width
+                                columns: 2
+                                spacing: 6
 
-                            Repeater {
-                                model: root.effects
+                                Repeater {
+                                    model: root.effects
 
-                                delegate: Chip {
-                                    required property string modelData
+                                    delegate: Chip {
+                                        required property string modelData
 
-                                    width: (effectGrid.width - 6) / 2
-                                    pal: root.pal
-                                    label: modelData.charAt(0).toUpperCase() + modelData.slice(1)
-                                    highlighted: root.currentEffect === modelData
-                                    onClicked: root.setEffect(modelData)
+                                        width: (effectGrid.width - 6) / 2
+                                        pal: root.pal
+                                        label: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                                        highlighted: root.currentEffect === modelData
+                                        onClicked: root.setEffect(modelData)
+                                    }
                                 }
                             }
                         }
                     }
 
                     // ----- Автосмена -----
-                    Column {
+                    Loader {
                         anchors.fill: parent
-                        spacing: 6
-                        visible: root.tab === 1
-
-                        Text {
-                            text: root.interval === 0 ? "Change wallpaper automatically"
-                                : (root.paused ? "Auto-change is paused" : "Change wallpaper every")
-                            color: root.textSecondaryColor
-                            font.pixelSize: 11
-                        }
-
-                        Grid {
-                            id: intervalGrid
-                            width: parent.width
-                            columns: 3
+                        active: root.tab === 1
+                        sourceComponent: Column {
+                            anchors.fill: parent
                             spacing: 6
 
-                            Repeater {
-                                model: root.intervals
+                            Text {
+                                text: root.interval === 0 ? "Change wallpaper automatically"
+                                    : (root.paused ? "Auto-change is paused" : "Change wallpaper every")
+                                color: root.textSecondaryColor
+                                font.pixelSize: 11
+                            }
 
-                                delegate: Chip {
-                                    required property var modelData
+                            Grid {
+                                id: intervalGrid
+                                width: parent.width
+                                columns: 3
+                                spacing: 6
 
-                                    width: (intervalGrid.width - 12) / 3
-                                    pal: root.pal
-                                    label: modelData.label
-                                    highlighted: root.interval === modelData.secs
-                                    onClicked: root.chooseInterval(modelData.secs)
+                                Repeater {
+                                    model: root.intervals
+
+                                    delegate: Chip {
+                                        required property var modelData
+
+                                        width: (intervalGrid.width - 12) / 3
+                                        pal: root.pal
+                                        label: modelData.label
+                                        highlighted: root.interval === modelData.secs
+                                        onClicked: root.chooseInterval(modelData.secs)
+                                    }
                                 }
                             }
-                        }
 
-                        SwitchRow {
-                            width: parent.width
-                            pal: root.pal
-                            label: "Pause"
-                            enabled: root.interval > 0
-                            opacity: enabled ? 1 : 0.4
-                            checked: root.paused
-                            onClicked: {
-                                root.play("switch.wav")
-                                root.send([root.paused ? "resume" : "pause"], false)
+                            SwitchRow {
+                                width: parent.width
+                                pal: root.pal
+                                label: "Pause"
+                                enabled: root.interval > 0
+                                opacity: enabled ? 1 : 0.4
+                                checked: root.paused
+                                onClicked: {
+                                    root.play("switch.wav")
+                                    root.send([root.paused ? "resume" : "pause"], false)
+                                }
                             }
-                        }
-                        SwitchRow {
-                            width: parent.width
-                            pal: root.pal
-                            label: "Random order"
-                            checked: root.randomOrder
-                            onClicked: {
-                                root.play("switch.wav")
-                                root.setConfig("random", !root.randomOrder)
+                            SwitchRow {
+                                width: parent.width
+                                pal: root.pal
+                                label: "Random order"
+                                checked: root.randomOrder
+                                onClicked: {
+                                    root.play("switch.wav")
+                                    root.setConfig("random", !root.randomOrder)
+                                }
                             }
-                        }
-                        SwitchRow {
-                            width: parent.width
-                            pal: root.pal
-                            label: "Only favorites"
-                            checked: root.favoritesOnly
-                            onClicked: {
-                                root.play("switch.wav")
-                                root.setConfig("favorites_only", !root.favoritesOnly)
+                            SwitchRow {
+                                width: parent.width
+                                pal: root.pal
+                                label: "Only favorites"
+                                checked: root.favoritesOnly
+                                onClicked: {
+                                    root.play("switch.wav")
+                                    root.setConfig("favorites_only", !root.favoritesOnly)
+                                }
                             }
-                        }
-                        SwitchRow {
-                            width: parent.width
-                            pal: root.pal
-                            label: "Include subfolders"
-                            checked: root.recursive
-                            onClicked: {
-                                root.play("switch.wav")
-                                root.setConfig("recursive", !root.recursive)
+                            SwitchRow {
+                                width: parent.width
+                                pal: root.pal
+                                label: "Include subfolders"
+                                checked: root.recursive
+                                onClicked: {
+                                    root.play("switch.wav")
+                                    root.setConfig("recursive", !root.recursive)
+                                }
                             }
                         }
                     }
@@ -902,12 +943,15 @@ Item {
                         clip: true
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
-                        model: root.tab === 2 ? root.favorites : (bans ? root.banned : [])
+                        // удаление одной записи не пересоздаёт остальные и не сбрасывает прокрутку
+                        model: ScriptModel {
+                            values: root.tab === 2 ? root.favorites : (list.bans ? root.banned : [])
+                        }
 
                         delegate: Rectangle {
                             id: entry
 
-                            required property string modelData
+                            required property var modelData
 
                             width: list.width
                             height: 44

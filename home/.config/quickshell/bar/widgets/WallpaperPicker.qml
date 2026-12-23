@@ -1,4 +1,5 @@
 import QtQuick
+import QtQml.Models
 import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
@@ -85,11 +86,17 @@ Item {
         }
         dirPath = expandHome(dir !== "" ? dir : fallbackDir)
         currentPath = cur !== "" ? expandHome(cur) : ""
-        if (folderModel.status === FolderListModel.Ready)
+        if (folders.object && folders.object.status === FolderListModel.Ready)
             Qt.callLater(root.rebuildAll)
     }
 
+    function useFallbackDir() {
+        if (root.dirPath === "") root.applyStatus("")
+    }
+
     function rebuildAll() {
+        var folderModel = folders.object
+        if (!folderModel) return
         var n = folderModel.count
         var out = []
         for (var i = 0; i < n; i++) {
@@ -104,6 +111,9 @@ Item {
         root._all = out
         root.refreshKeepSelection()
     }
+
+    // Открыли снова, пока панель ещё не успела выгрузиться
+    onActiveChanged: if (active) Qt.callLater(searchInput.forceActiveFocus)
 
     function selectedPath() {
         var w = root.filtered[listView.currentIndex]
@@ -133,6 +143,7 @@ Item {
         root.syncing = true
         root.filtered = out
         if (out.length > 0) {
+            listView.forceLayout()
             listView.currentIndex = idx
             listView.positionViewAtIndex(idx, ListView.Center)
         }
@@ -160,22 +171,26 @@ Item {
         stdout: StdioCollector {
             onStreamFinished: root.applyStatus(text)
         }
-        onExited: function(exitCode, exitStatus) {
-            if (exitCode !== 0 && root.dirPath === "") root.applyStatus("")
-        }
+        // Демон не ответил или не запустился: берём папку по умолчанию
+        onRunningChanged: if (!running) Qt.callLater(root.useFallbackDir)
     }
 
-    FolderListModel {
-        id: folderModel
-        folder: root.dirPath !== "" ? "file://" + encodeURI(root.dirPath) : ""
-        nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif"]
-        caseSensitive: false
-        showDirs: false
-        showDotAndDotDot: false
-        sortField: FolderListModel.Name
-        // Qt.callLater склеивает вызовы: статус и число файлов меняются подряд
-        onStatusChanged: if (status === FolderListModel.Ready) Qt.callLater(root.rebuildAll)
-        onCountChanged: if (status === FolderListModel.Ready) Qt.callLater(root.rebuildAll)
+    // Модель создаётся только когда папка известна: с пустым путём
+    // FolderListModel сканирует рабочий каталог процесса
+    Instantiator {
+        id: folders
+        active: root.dirPath !== ""
+        delegate: FolderListModel {
+            folder: "file://" + encodeURI(root.dirPath)
+            nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.gif"]
+            caseSensitive: false
+            showDirs: false
+            showDotAndDotDot: false
+            sortField: FolderListModel.Name
+            // Qt.callLater склеивает вызовы: статус и число файлов меняются подряд
+            onStatusChanged: if (status === FolderListModel.Ready) Qt.callLater(root.rebuildAll)
+            onCountChanged: if (status === FolderListModel.Ready) Qt.callLater(root.rebuildAll)
+        }
     }
 
     // ===== Фон =====
@@ -282,7 +297,9 @@ Item {
         orientation: ListView.Horizontal
         clip: true
         spacing: 14
-        model: root.filtered
+        // ScriptModel пересоздаёт только изменившиеся карточки: превью не декодируются заново
+        model: ScriptModel { values: root.filtered }
+        cacheBuffer: root.cardW + spacing   // по одному запасному превью с каждой стороны
         interactive: false
         boundsBehavior: Flickable.StopAtBounds
 
@@ -302,10 +319,14 @@ Item {
         }
 
         WheelHandler {
+            // Тачпад шлёт много мелких событий: копим до одного «щелчка» (120)
+            property real accumulated: 0
             onWheel: event => {
-                var d = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
-                if (d > 0) listView.decrementCurrentIndex()
-                else if (d < 0) listView.incrementCurrentIndex()
+                accumulated += event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                if (Math.abs(accumulated) < 120) return
+                if (accumulated > 0) listView.decrementCurrentIndex()
+                else listView.incrementCurrentIndex()
+                accumulated = 0
             }
         }
 
@@ -332,8 +353,8 @@ Item {
                 anchors.verticalCenterOffset: d.isCurrent ? root.liftY : 0
                 opacity: d.isCurrent ? 1 : 0.55
 
-                Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                Behavior on opacity      { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on anchors.verticalCenterOffset { enabled: !root.syncing; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
+                Behavior on opacity      { enabled: !root.syncing; NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
 
                 // Превью 16:9 со скруглением в шейдере, без offscreen-буфера
                 ClippingRectangle {
