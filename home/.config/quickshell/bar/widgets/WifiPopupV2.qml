@@ -11,9 +11,7 @@ Item {
 
     signal close()
 
-    // Без анимаций появления: просто показываем/скрываем
-    visible: active
-
+    // Видимостью управляет остров: панель плавно гаснет вместе с ним
     // ===== Цвета (всё из общей темы) =====
     readonly property var colors: theme && theme.colors ? theme.colors : null
     readonly property color textColor: colors ? colors.text : "#FFFFFF"
@@ -29,8 +27,7 @@ Item {
     // Производные цвета считаются один раз, а не в каждой строке списка
     readonly property color hoverFillColor: alpha(surfaceHoverColor, 0.7)
     readonly property color connFillColor: alpha(accentColor, 0.15)
-    readonly property color connBorderColor: alpha(accentColor, 0.55)
-    readonly property color dimBarColor: alpha(textSecondaryColor, 0.3)
+    readonly property color dimBarColor: alpha(textSecondaryColor, 0.35)
     readonly property color buttonFillColor: alpha(textColor, 0.1)
     readonly property color buttonHoverColor: alpha(textColor, 0.18)
 
@@ -235,21 +232,23 @@ Item {
         width: 44
         height: 24
         radius: 12
-        color: checked ? root.accentColor : "#1A1A1A"
-        border.width: 1
-        border.color: checked ? root.accentColor : root.borderColor
+        color: checked ? root.accentColor : root.buttonFillColor
         opacity: allowed ? 1 : 0.4
+        Behavior on color { ColorAnimation { duration: 220 } }
 
         Rectangle {
             y: 3
             x: tg.checked ? tg.width - width - 3 : 3
-            width: 18
+            width: tgMouse.pressed ? 22 : 18
             height: 18
             radius: 9
             color: tg.checked ? "#000000" : root.textSecondaryColor
+            Behavior on x     { NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
+            Behavior on width { NumberAnimation { duration: 120 } }
         }
 
         MouseArea {
+            id: tgMouse
             anchors.fill: parent
             anchors.margins: -4
             enabled: tg.allowed
@@ -263,6 +262,7 @@ Item {
         property bool lit: false
         y: parent.height - height
         width: 3
+        radius: 1.5
         color: lit ? root.accentColor : root.dimBarColor
     }
 
@@ -276,6 +276,13 @@ Item {
             Icon {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.emptyIcon
+                SequentialAnimation on opacity {
+                    running: root.searching && root.active
+                    loops: Animation.Infinite
+                    alwaysRunToEnd: true
+                    NumberAnimation { to: 0.25; duration: 650; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 1;    duration: 650; easing.type: Easing.InOutSine }
+                }
                 font.pixelSize: 28
                 color: root.searching ? root.accentColor : root.textDisabledColor
             }
@@ -297,20 +304,12 @@ Item {
         }
     }
 
-    // ===== Фон =====
-    Rectangle {
+    // Клик по пустому месту (фон и рамку рисует сам остров)
+    MouseArea {
         anchors.fill: parent
-        radius: 20
-        color: "#000000"
-        border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.08)
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: {
-                if (root.expandedNet !== null) root.expandedNet = null
-                else root.close()
-            }
+        onClicked: {
+            if (root.expandedNet !== null) root.expandedNet = null
+            else root.close()
         }
     }
 
@@ -361,14 +360,23 @@ Item {
             anchors.rightMargin: 18
             height: 48
 
-            Icon {
+            Rectangle {
                 id: hero
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: "\uf1eb"
-                font.pixelSize: 22
-                color: root.connectedNow ? root.accentColor
-                     : (root.wifiOn ? root.textSecondaryColor : root.textDisabledColor)
+                width: 40
+                height: 40
+                radius: 20
+                color: root.connectedNow ? root.connFillColor : root.buttonFillColor
+                Behavior on color { ColorAnimation { duration: 250 } }
+
+                Icon {
+                    anchors.centerIn: parent
+                    text: "\uf1eb"
+                    font.pixelSize: 17
+                    color: root.connectedNow ? root.accentColor
+                         : (root.wifiOn ? root.textSecondaryColor : root.textDisabledColor)
+                }
             }
 
             Column {
@@ -384,7 +392,6 @@ Item {
                     color: root.textColor
                     font.pixelSize: 16
                     font.weight: Font.DemiBold
-                    font.family: "CaskaydiaCove Nerd Font"
                 }
 
                 Label {
@@ -448,6 +455,38 @@ Item {
                 // ScriptModel сравнивает списки и не пересоздаёт неизменившиеся строки
                 model: ScriptModel { values: root.listReady ? root.sorted : [] }
 
+                highlightFollowsCurrentItem: false
+                highlight: Rectangle {
+                    width: netList.width
+                    height: 50
+                    radius: 16
+                    color: root.hoverFillColor
+                    visible: netList.currentItem !== null
+                    y: netList.currentItem ? netList.currentItem.y + netList.currentItem.groupH : 0
+                    Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                }
+
+                // Строки появляются лесенкой и плавно меняются местами
+                add: Transition {
+                    id: addTransition
+                    SequentialAnimation {
+                        PropertyAction { property: "opacity"; value: 0 }
+                        PauseAnimation { duration: Math.max(0, Math.min(addTransition.ViewTransition.index, 6)) * 35 }
+                        ParallelAnimation {
+                            NumberAnimation { property: "opacity"; to: 1; duration: 220 }
+                            NumberAnimation { property: "x"; from: 28; to: 0; duration: 320; easing.type: Easing.OutCubic }
+                        }
+                    }
+                }
+                remove: Transition {
+                    NumberAnimation { property: "opacity"; to: 0; duration: 140 }
+                }
+                displaced: Transition {
+                    NumberAnimation { properties: "x,y"; duration: 280; easing.type: Easing.OutCubic }
+                    NumberAnimation { property: "opacity"; to: 1; duration: 200 }
+                }
+                move: displaced
+
                 delegate: Item {
                     id: row
 
@@ -461,7 +500,6 @@ Item {
                     readonly property int sec: net ? net.security : -1
                     readonly property bool secured: root.isSecured(sec)
                     readonly property bool expanded: net !== null && root.expandedNet === net
-                    readonly property bool isCurrent: ListView.isCurrentItem
                     readonly property int bars: net ? root.barsOf(net.signalStrength) : 0
 
                     readonly property string group: root.groupOf(net)
@@ -482,14 +520,28 @@ Item {
                         else if (isKnown) parts.push("Сохранена")
                         var s = root.secLabel(sec)
                         if (s !== "") parts.push(s)
-                        parts.push(Math.round(net.signalStrength * 100) + "%")
+                        if (net) parts.push(Math.round(net.signalStrength * 100) + "%")
                         return parts.join(" · ")
                     }
 
                     readonly property int panelH: 78
 
+                    // 0 = свёрнута, 1 = раскрыта
+                    property real reveal: expanded ? 1 : 0
+                    Behavior on reveal { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+
                     width: netList.width
-                    height: groupH + head.height + (expanded ? panelH + 6 : 0)
+                    height: groupH + head.height + (panelH + 6) * reveal
+                    clip: reveal > 0 && reveal < 1
+
+                    onExpandedChanged: {
+                        if (expanded) {
+                            if (pskLoader.item) pskLoader.item.field.forceActiveFocus()
+                        } else {
+                            showPsk = false
+                            if (root.expandedNet === null) focusScope.forceActiveFocus()
+                        }
+                    }
 
                     // ----- действия -----
                     function activate() {
@@ -569,9 +621,9 @@ Item {
                         anchors.topMargin: 8
                         anchors.left: parent.left
                         anchors.leftMargin: 8
-                        text: row.showGroup ? row.group.toUpperCase() : ""
+                        text: row.showGroup ? row.group : ""
                         color: root.textDisabledColor
-                        font.pixelSize: 10
+                        font.pixelSize: 11
                         font.weight: Font.DemiBold
                     }
 
@@ -583,11 +635,8 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         height: 50
-                        radius: 14
-                        color: row.isConnected ? root.connFillColor
-                             : (row.isCurrent ? root.hoverFillColor : "transparent")
-                        border.width: row.isConnected ? 1 : 0
-                        border.color: root.connBorderColor
+                        radius: 16
+                        color: row.isConnected ? root.connFillColor : "transparent"
 
                         MouseArea {
                             anchors.fill: parent
@@ -606,6 +655,14 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
                             height: 18
+
+                            SequentialAnimation on opacity {
+                                running: row.isBusy
+                                loops: Animation.Infinite
+                                alwaysRunToEnd: true
+                                NumberAnimation { to: 0.25; duration: 420; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1;    duration: 420; easing.type: Easing.InOutSine }
+                            }
 
                             Bar { height: 6;  lit: row.bars > 0 }
                             Bar { height: 10; lit: row.bars > 1 }
@@ -714,15 +771,9 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         height: row.panelH
-                        active: row.expanded
+                        active: row.expanded || row.reveal > 0
+                        opacity: row.reveal
                         sourceComponent: pskPanel
-
-                        onActiveChanged: {
-                            if (!active) {
-                                row.showPsk = false
-                                focusScope.forceActiveFocus()
-                            }
-                        }
                     }
 
                     Component {
@@ -866,7 +917,10 @@ Item {
                 visible: root.listReady && netList.contentHeight > netList.height
                 anchors.right: parent.right
                 width: 3
+                radius: 1.5
                 color: root.alpha(root.accentColor, 0.5)
+                opacity: netList.moving ? 1 : 0.35
+                Behavior on opacity { NumberAnimation { duration: 200 } }
                 y: netList.visibleArea.yPosition * netList.height
                 height: Math.max(20, netList.visibleArea.heightRatio * netList.height)
             }

@@ -23,7 +23,6 @@ PanelWindow {
 
     readonly property int topMargin: 0          // у выреза отступа сверху нет
     readonly property int capsuleHeight: islandHeight
-    readonly property int capsulePadding: 18
     readonly property int earRadius: 12
     readonly property int hoverExpand: 6
 
@@ -64,8 +63,8 @@ PanelWindow {
     readonly property int targetHeight: sizes[currentMode][1]
     readonly property bool hoverGrow: isHovered && currentMode === modeNone
 
-    readonly property int currentWidth: targetWidth + (hoverGrow ? hoverExpand : 0)
-    readonly property int currentHeight: targetHeight + (hoverGrow ? hoverExpand : 0)
+    readonly property int currentWidth: targetWidth
+    readonly property int currentHeight: targetHeight
 
     readonly property int currentRadius: {
         if (autoHideMode) return 18
@@ -75,6 +74,7 @@ PanelWindow {
 
     // ===== НАСТРОЙКИ АНИМАЦИЙ =====
     readonly property real animSpeed: 1.0     // 2.0 = вдвое медленнее (удобно разглядывать)
+    readonly property bool transitionBlur: true   // false = без размытия и offscreen-слоёв
     readonly property real bounce: 0.9        // пружинистость раскрытия, 0 = без отскока
     readonly property int openEarRadius: 18   // «уши» выреза в раскрытом виде
     readonly property int bouncePad: 32       // запас окна под отскок
@@ -85,7 +85,10 @@ PanelWindow {
     property real animatedHeight: currentHeight
     property real animRadius: currentRadius
     property real animEar: anyModeActive ? openEarRadius : earRadius
-    property real hoverLift: hoverGrow ? 3 : 0
+    // Наведение: одна анимация на ширину и высоту, чтобы всё двигалось синхронно
+    property real hoverProgress: hoverGrow ? 1 : 0
+    readonly property real hoverW: hoverExpand * hoverProgress
+    readonly property real hoverH: (hoverExpand + 3) * hoverProgress
 
     Behavior on animatedWidth {
         id: widthAnim
@@ -107,12 +110,31 @@ PanelWindow {
     }
     Behavior on animRadius { NumberAnimation { duration: 420 * root.animSpeed; easing.type: Easing.OutCubic } }
     Behavior on animEar    { NumberAnimation { duration: 420 * root.animSpeed; easing.type: Easing.OutCubic } }
-    Behavior on hoverLift  { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
+    Behavior on hoverProgress { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
 
     // Вспышка рамки акцентным цветом при раскрытии
     property real flash: 0
     readonly property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
-    onCurrentModeChanged: if (currentMode !== modeNone) flashAnim.restart()
+    onCurrentModeChanged: {
+        if (currentMode !== modeNone) {
+            gcTimer.stop()
+            if (!autoHideMode) panelUsed = true
+            flashAnim.restart()
+        } else if (panelUsed) {
+            gcTimer.restart()
+        }
+    }
+
+    // После закрытия тяжёлой панели один раз собираем мусор (в простое)
+    property bool panelUsed: false
+    Timer {
+        id: gcTimer
+        interval: 3000
+        onTriggered: {
+            root.panelUsed = false
+            gc()
+        }
+    }
 
     SequentialAnimation {
         id: flashAnim
@@ -243,7 +265,7 @@ PanelWindow {
             Translate { y: -16 * (1 - fl.reveal) }
         ]
 
-        layer.enabled: shown && reveal > 0 && reveal < 1
+        layer.enabled: root.transitionBlur && shown && reveal > 0 && reveal < 1
         layer.effect: Blur { amount: 1 - fl.reveal }
 
         // Старт только когда компонент готов, с паузой: сначала форма, потом контент
@@ -280,7 +302,7 @@ PanelWindow {
         visible: reveal > 0
         scale: 0.85 + 0.15 * reveal
 
-        layer.enabled: blurry && shown && reveal > 0 && reveal < 1
+        layer.enabled: root.transitionBlur && blurry && shown && reveal > 0 && reveal < 1
         layer.effect: Blur { amount: 1 - rv.reveal }
 
         Behavior on reveal {
@@ -301,9 +323,10 @@ PanelWindow {
         anchors.top: parent.top
         anchors.topMargin: root.topMargin
         anchors.horizontalCenter: parent.horizontalCenter
+        anchors.alignWhenCentered: false   // без округления до целых пикселей
 
-        width: root.animatedWidth + root.animEar * 2
-        height: root.animatedHeight + root.hoverLift
+        width: root.animatedWidth + root.hoverW + root.animEar * 2
+        height: root.animatedHeight + root.hoverH
 
         HoverHandler {
             onHoveredChanged: root.isHovered = hovered
@@ -364,21 +387,21 @@ PanelWindow {
         Item {
             id: contentItem
             x: root.animEar
-            width: root.animatedWidth
-            height: root.animatedHeight + root.hoverLift
+            width: root.animatedWidth + root.hoverW
+            height: root.animatedHeight + root.hoverH
             clip: true
 
             // Базовое содержимое: лёгкое, всегда загружено
             Reveal {
                 speed: root.animSpeed
                 anchors.fill: parent
-                anchors.margins: root.capsulePadding
                 shown: root.currentMode === root.modeNone
                 blurry: false
                 delay: 200
 
                 Row {
                     anchors.centerIn: parent
+                    anchors.alignWhenCentered: false
                     spacing: 20
 
                     Workspaces {

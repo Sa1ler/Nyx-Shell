@@ -29,8 +29,14 @@ Item {
     // Один обработчик колеса на весь виджет вместо пяти
     WheelHandler {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        // Тачпад шлёт много мелких событий: копим до одного «щелчка» (120),
+        // чтобы не слать Hyprland команду на каждое из них
+        property real accumulated: 0
         onWheel: function(event) {
-            root.switchTo(root.currentWorkspace + (event.angleDelta.y > 0 ? -1 : 1))
+            accumulated += event.angleDelta.y
+            if (Math.abs(accumulated) < 120) return
+            root.switchTo(root.currentWorkspace + (accumulated > 0 ? -1 : 1))
+            accumulated = 0
         }
     }
 
