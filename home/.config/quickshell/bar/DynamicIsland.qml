@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -72,16 +73,52 @@ PanelWindow {
         return Math.min(14, currentHeight / 2)
     }
 
-    // Один набор анимаций на всё: и вырез, и контент
+    // ===== НАСТРОЙКИ АНИМАЦИЙ =====
+    readonly property real animSpeed: 1.0     // 2.0 = вдвое медленнее (удобно разглядывать)
+    readonly property real bounce: 0.9        // пружинистость раскрытия, 0 = без отскока
+    readonly property int openEarRadius: 18   // «уши» выреза в раскрытом виде
+    readonly property int bouncePad: 32       // запас окна под отскок
+
+    // Форма: раскрывается с отскоком (ширина чуть опережает высоту, как капля),
+    // закрывается плавно, без отскока
     property real animatedWidth: currentWidth
     property real animatedHeight: currentHeight
     property real animRadius: currentRadius
+    property real animEar: anyModeActive ? openEarRadius : earRadius
     property real hoverLift: hoverGrow ? 3 : 0
 
-    Behavior on animatedWidth  { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-    Behavior on animatedHeight { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-    Behavior on animRadius     { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-    Behavior on hoverLift      { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
+    Behavior on animatedWidth {
+        id: widthAnim
+        readonly property bool opening: targetValue > root.islandLength + root.hoverExpand
+        NumberAnimation {
+            duration: (widthAnim.opening ? 430 : 440) * root.animSpeed
+            easing.type: widthAnim.opening ? Easing.OutBack : Easing.InOutCubic
+            easing.overshoot: root.bounce
+        }
+    }
+    Behavior on animatedHeight {
+        id: heightAnim
+        readonly property bool opening: targetValue > root.capsuleHeight + root.hoverExpand
+        NumberAnimation {
+            duration: (heightAnim.opening ? 540 : 440) * root.animSpeed
+            easing.type: heightAnim.opening ? Easing.OutBack : Easing.InOutCubic
+            easing.overshoot: root.bounce * 1.15
+        }
+    }
+    Behavior on animRadius { NumberAnimation { duration: 420 * root.animSpeed; easing.type: Easing.OutCubic } }
+    Behavior on animEar    { NumberAnimation { duration: 420 * root.animSpeed; easing.type: Easing.OutCubic } }
+    Behavior on hoverLift  { NumberAnimation { duration: 280; easing.type: Easing.OutBack; easing.overshoot: 1.8 } }
+
+    // Вспышка рамки акцентным цветом при раскрытии
+    property real flash: 0
+    readonly property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
+    onCurrentModeChanged: if (currentMode !== modeNone) flashAnim.restart()
+
+    SequentialAnimation {
+        id: flashAnim
+        NumberAnimation { target: root; property: "flash"; to: 1; duration: 140 * root.animSpeed; easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "flash"; to: 0; duration: 650 * root.animSpeed; easing.type: Easing.InOutQuad }
+    }
 
     // Рамка: цвет из темы, меняется плавно
     property color borderColor:
@@ -154,8 +191,8 @@ PanelWindow {
     readonly property int maxModeWidth: Math.max.apply(null, sizes.map(function(s) { return s[0] }))
     readonly property int maxModeHeight: Math.max.apply(null, sizes.map(function(s) { return s[1] }))
 
-    implicitWidth: maxModeWidth + earRadius * 2 + hoverExpand * 2 + 16
-    implicitHeight: topMargin + maxModeHeight + hoverExpand + 20
+    implicitWidth: maxModeWidth + openEarRadius * 2 + hoverExpand * 2 + bouncePad * 2
+    implicitHeight: topMargin + maxModeHeight + hoverExpand + bouncePad
 
     exclusiveZone: topMargin + capsuleHeight
     WlrLayershell.layer: WlrLayer.Top
@@ -170,15 +207,92 @@ PanelWindow {
         }
     }
 
-    // Асинхронный загрузчик с плавным исчезновением: компонент создаётся
-    // при открытии без блокировки кадров и уничтожается после fade-out
+    // Появление контента: всплывает сверху, растёт и наводится на резкость.
+    // Слой с размытием включён только во время анимации
+    component Blur: MultiEffect {
+        property real amount: 0
+        blurEnabled: true
+        blurMax: 32
+        blur: amount
+    }
+
+    // Тяжёлые панели: создаются при открытии и уничтожаются после исчезновения
     component FadeLoader: Loader {
+        id: fl
         property bool shown: false
+        property var box: [0, 0]     // [ширина, высота] режима
+        property int inset: 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: inset
+        width: box[0] - inset * 2
+        height: box[1] - inset * 2
+        property real reveal: 0
+        property real speed: 1
+
         asynchronous: true
-        opacity: shown ? 1 : 0
-        active: shown || opacity > 0
-        visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutQuad } }
+        active: shown || reveal > 0
+        visible: shown || reveal > 0
+        opacity: reveal
+
+        transform: [
+            Scale {
+                origin.x: fl.width / 2; origin.y: 0
+                xScale: 0.88 + 0.12 * fl.reveal
+                yScale: xScale
+            },
+            Translate { y: -16 * (1 - fl.reveal) }
+        ]
+
+        layer.enabled: shown && reveal > 0 && reveal < 1
+        layer.effect: Blur { amount: 1 - fl.reveal }
+
+        // Старт только когда компонент готов, с паузой: сначала форма, потом контент
+        states: State {
+            name: "in"
+            when: fl.shown && fl.status === Loader.Ready
+            PropertyChanges { fl.reveal: 1 }
+        }
+        transitions: [
+            Transition {
+                to: "in"
+                SequentialAnimation {
+                    PauseAnimation { duration: 90 * fl.speed }
+                    NumberAnimation { property: "reveal"; duration: 360 * fl.speed; easing.type: Easing.OutCubic }
+                }
+            },
+            Transition {
+                from: "in"
+                NumberAnimation { property: "reveal"; duration: 220 * fl.speed; easing.type: Easing.OutQuad }
+            }
+        ]
+    }
+
+    // То же для лёгкого содержимого, которое всегда загружено
+    component Reveal: Item {
+        id: rv
+        property bool shown: false
+        property bool blurry: true
+        property int delay: 90
+        property real reveal: shown ? 1 : 0
+        property real speed: 1
+
+        opacity: reveal
+        visible: reveal > 0
+        scale: 0.85 + 0.15 * reveal
+
+        layer.enabled: blurry && shown && reveal > 0 && reveal < 1
+        layer.effect: Blur { amount: 1 - rv.reveal }
+
+        Behavior on reveal {
+            id: revealAnim
+            SequentialAnimation {
+                PauseAnimation { duration: (revealAnim.targetValue > 0 ? rv.delay : 0) * rv.speed }
+                NumberAnimation {
+                    duration: (revealAnim.targetValue > 0 ? 300 : 180) * rv.speed
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
     }
 
     // ===== КОНТЕЙНЕР =====
@@ -188,7 +302,7 @@ PanelWindow {
         anchors.topMargin: root.topMargin
         anchors.horizontalCenter: parent.horizontalCenter
 
-        width: root.animatedWidth + root.earRadius * 2
+        width: root.animatedWidth + root.animEar * 2
         height: root.animatedHeight + root.hoverLift
 
         HoverHandler {
@@ -206,12 +320,13 @@ PanelWindow {
 
                 readonly property real w: notchContainer.width
                 readonly property real h: notchContainer.height
-                readonly property real e: root.earRadius
+                readonly property real e: root.animEar
                 readonly property real r: Math.max(0, Math.min(root.animRadius, h - e, (w - 2 * e) / 2))
 
                 fillColor: "#000000"
-                strokeColor: root.borderColor
-                strokeWidth: 1
+                strokeColor: Qt.tint(root.borderColor,
+                    Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, root.flash))
+                strokeWidth: 1 + root.flash * 0.8
 
                 startX: 0
                 startY: 0
@@ -248,19 +363,19 @@ PanelWindow {
         // ===== КОНТЕНТ =====
         Item {
             id: contentItem
-            x: root.earRadius
+            x: root.animEar
             width: root.animatedWidth
             height: root.animatedHeight + root.hoverLift
             clip: true
 
             // Базовое содержимое: лёгкое, всегда загружено
-            Item {
+            Reveal {
+                speed: root.animSpeed
                 anchors.fill: parent
                 anchors.margins: root.capsulePadding
-
-                visible: opacity > 0
-                opacity: root.currentMode === root.modeNone ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
+                shown: root.currentMode === root.modeNone
+                blurry: false
+                delay: 200
 
                 Row {
                     anchors.centerIn: parent
@@ -290,8 +405,9 @@ PanelWindow {
 
             // ----- Тяжёлые режимы: создаются только на время использования -----
             FadeLoader {
-                anchors.fill: parent
-                anchors.margins: 12
+                speed: root.animSpeed
+                box: root.sizes[root.modeTheme]
+                inset: 12
                 shown: root.currentMode === root.modeTheme
                 sourceComponent: ThemePicker {
                     anchors.fill: parent
@@ -305,8 +421,9 @@ PanelWindow {
             }
 
             FadeLoader {
-                anchors.fill: parent
-                anchors.margins: 12
+                speed: root.animSpeed
+                box: root.sizes[root.modeWallpaper]
+                inset: 12
                 shown: root.currentMode === root.modeWallpaper
                 sourceComponent: WallpaperPicker {
                     anchors.fill: parent
@@ -320,8 +437,9 @@ PanelWindow {
             }
 
             FadeLoader {
-                anchors.fill: parent
-                anchors.margins: 12
+                speed: root.animSpeed
+                box: root.sizes[root.modeSettings]
+                inset: 12
                 shown: root.currentMode === root.modeSettings
                 sourceComponent: SettingsPopup {
                     anchors.fill: parent
@@ -336,8 +454,9 @@ PanelWindow {
             }
 
             FadeLoader {
-                anchors.fill: parent
-                anchors.margins: 12
+                speed: root.animSpeed
+                box: root.sizes[root.modeLauncher]
+                inset: 12
                 shown: root.currentMode === root.modeLauncher
                 sourceComponent: Launcher {
                     anchors.fill: parent
@@ -351,7 +470,8 @@ PanelWindow {
             }
 
             FadeLoader {
-                anchors.fill: parent
+                speed: root.animSpeed
+                box: root.sizes[root.modeScreenshot]
                 shown: root.currentMode === root.modeScreenshot
                 sourceComponent: ScreenshotMenu {
                     anchors.fill: parent
@@ -364,8 +484,9 @@ PanelWindow {
             }
 
             FadeLoader {
-                anchors.fill: parent
-                anchors.margins: 12
+                speed: root.animSpeed
+                box: root.sizes[root.modeWifi]
+                inset: 12
                 shown: root.currentMode === root.modeWifi
                 sourceComponent: WifiPopupV2 {
                     anchors.fill: parent
@@ -378,8 +499,9 @@ PanelWindow {
             }
 
             FadeLoader {
-                anchors.fill: parent
-                anchors.margins: 12
+                speed: root.animSpeed
+                box: root.sizes[root.modeBluetooth]
+                inset: 12
                 shown: root.currentMode === root.modeBluetooth
                 sourceComponent: BluetoothPopup {
                     anchors.fill: parent
@@ -392,8 +514,9 @@ PanelWindow {
             }
 
             FadeLoader {
-                anchors.fill: parent
-                anchors.margins: 12
+                speed: root.animSpeed
+                box: root.sizes[root.modePower]
+                inset: 12
                 shown: root.currentMode === root.modePower
                 sourceComponent: PowerMenu {
                     anchors.fill: parent
@@ -406,24 +529,34 @@ PanelWindow {
             }
 
             // ----- Volume/Brightness: крошечные и частые, остаются загружены -----
-            VolumePopup {
-                anchors.fill: parent
-                theme: root.theme
-                manager: volumeManager
-                active: root.currentMode === root.modeVolume
-                visible: opacity > 0
-                opacity: root.currentMode === root.modeVolume ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
+            Reveal {
+                speed: root.animSpeed
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: root.sizes[root.modeVolume][0]
+                height: root.sizes[root.modeVolume][1]
+                shown: root.currentMode === root.modeVolume
+
+                VolumePopup {
+                    anchors.fill: parent
+                    theme: root.theme
+                    manager: volumeManager
+                    active: root.currentMode === root.modeVolume
+                }
             }
 
-            BrightnessPopup {
-                anchors.fill: parent
-                theme: root.theme
-                manager: brightnessManager
-                active: root.currentMode === root.modeBrightness
-                visible: opacity > 0
-                opacity: root.currentMode === root.modeBrightness ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
+            Reveal {
+                speed: root.animSpeed
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: root.sizes[root.modeBrightness][0]
+                height: root.sizes[root.modeBrightness][1]
+                shown: root.currentMode === root.modeBrightness
+
+                BrightnessPopup {
+                    anchors.fill: parent
+                    theme: root.theme
+                    manager: brightnessManager
+                    active: root.currentMode === root.modeBrightness
+                }
             }
         }
     }
