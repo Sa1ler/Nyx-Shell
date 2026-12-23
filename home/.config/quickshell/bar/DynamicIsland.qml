@@ -56,7 +56,7 @@ PanelWindow {
         [400, 420],                    // wifi
         [400, 420],                    // bluetooth
         [460, 200],                    // power
-        [460, 290]                     // settings
+        [640, 420]                     // settings
     ]
 
     readonly property int targetWidth: sizes[currentMode][0]

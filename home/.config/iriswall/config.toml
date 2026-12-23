@@ -1,3 +1,4 @@
+recursive = false 
 # iriswall — конфиг
 # После правки: iriswall reload
 
@@ -9,7 +10,7 @@ effects = ["iris", "sweep", "ripple", "mosaic", "zoom", "ink"]
 
 # Текущие обои. Демон сам обновляет эту строку при каждой смене.
 # Можно поменять руками и выполнить `iriswall reload`.
-current = "/home/graff/.config/hypr/walls/room2.png"
+current = "/home/graff/.config/hypr/walls/snow.png"
 
 # fill — заполнить экран с обрезкой, fit — вписать целиком (поля цвета background)
 mode = "fill"
@@ -27,10 +28,10 @@ softness = 0.18
 zoom = 0.05
 
 # Автосмена каждые N секунд (0 — выключено)
-interval = 0
+interval = 0 
 
 # true — случайный выбор при автосмене и команде next
-random = false
+random = false 
 
 # Цвет фона (поля в режиме fit и пока нет картинки)
 background = "#000000"

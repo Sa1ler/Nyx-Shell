@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
 
-// Настройки демона обоев iriswall: вкл/выкл, копирование пути, перечитать конфиг, эффект.
+// Настройки демона обоев iriswall: монитор, эффект, автосмена, избранное и бан.
 Item {
     id: root
 
@@ -16,28 +16,66 @@ Item {
     signal close()
 
     readonly property string iriswallBin: Quickshell.env("HOME") + "/.local/bin/iriswall"
-    readonly property var effects: ["random", "iris", "sweep", "ripple", "mosaic", "zoom", "ink"]
+    readonly property string configDir:
+        (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/iriswall"
+
+    readonly property var effects: ["iris", "sweep", "ripple", "mosaic", "zoom",
+                                    "ink", "blinds", "hex", "glitch", "pixel"]
+    readonly property var intervals: [
+        { label: "Off",    secs: 0 },
+        { label: "5 min",  secs: 300 },
+        { label: "15 min", secs: 900 },
+        { label: "30 min", secs: 1800 },
+        { label: "1 hour", secs: 3600 },
+        { label: "3 hours", secs: 10800 }
+    ]
 
     // ===== Цвета темы =====
     readonly property color textColor: theme && theme.colors ? theme.colors.text : "#FFFFFF"
     readonly property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
     readonly property color textSecondaryColor: theme && theme.colors ? theme.colors.textSecondary : "#AAAAAA"
     readonly property color textDisabledColor: theme && theme.colors ? theme.colors.textDisabled : "#666666"
+    readonly property color dangerColor: "#F87171"
+    readonly property var pal: ({
+        accent: accentColor, text: textColor,
+        dim: textSecondaryColor, faint: textDisabledColor
+    })
 
     // ===== Состояние демона =====
     property bool daemonRunning: false
     property bool busy: false          // идёт запуск/остановка демона
-    property bool copied: false        // кратковременная отметка «скопировано»
-    property string currentPath: ""
-    property string currentEffect: ""  // пусто, пока демон не сообщил эффект
+    property bool copied: false
+    property string currentPath: ""    // общие обои
+    property string currentEffect: ""
+    property int interval: 0
+    property bool paused: false
+    property bool randomOrder: false
+    property bool favoritesOnly: false
+    property bool recursive: false
+    property var monitors: []          // [{ name, path }]
+    property var pinned: []            // имена мониторов со своими обоями
+    property var favorites: []
+    property var banned: []
+    property string notice: ""         // ответ демона, если это не «ok»
 
-    // служебное для разбора status
-    property bool _exitOk: false
-    property string _statusText: ""
+    property string monitor: ""        // "" — все мониторы
+    property int tab: 0
+    property var _queue: []
 
-    readonly property string currentName: currentPath !== "" ? currentPath.split("/").pop() : "—"
+    readonly property string shownPath: {
+        for (var i = 0; i < monitors.length; i++)
+            if (monitors[i].name === monitor) return monitors[i].path
+        return currentPath
+    }
+    readonly property string currentName: shownPath !== "" ? baseName(shownPath) : "No wallpaper"
+    readonly property bool isFavorite: favorites.indexOf(shownPath) !== -1
+    readonly property bool monitorPinned: pinned.indexOf(monitor) !== -1
 
     function play(name) { if (soundManager) soundManager.play(name) }
+    function baseName(p) { return p.split("/").pop() }
+    function fileUrl(p) {
+        return p !== "" ? "file://" + p.split("/").map(encodeURIComponent).join("/") : ""
+    }
 
     function expandHome(p) {
         var home = Quickshell.env("HOME")
@@ -46,29 +84,101 @@ Item {
         return p
     }
 
-    function refresh() {
-        _exitOk = false
-        _statusText = ""
-        statusProc.running = true
+    // ===== Чтение состояния =====
+    function refresh() { if (!stateProc.running) stateProc.running = true }
+
+    function lines(block) {
+        return block.split("\n").filter(function(l) { return l !== "" })
     }
 
-    // Демон считается запущенным, если status завершился с кодом 0
-    // и не сообщил, что демона нет
-    function evaluateStatus() {
-        var t = _statusText
-        root.daemonRunning = _exitOk && !/not running|stopped|offline/i.test(t)
+    function parseState(out) {
+        if (busy) return
+        var parts = out.split(/^@@(?:config|fav|ban)\n/m)
+        var status = parts[0] || ""
+        daemonRunning = /^current=/m.test(status)
+        if (!daemonRunning) return
 
-        var cur = ""
-        var eff = ""
-        var lines = t.split("\n")
-        for (var i = 0; i < lines.length; i++) {
-            var l = lines[i].trim()
-            if (l.indexOf("current=") === 0) cur = l.substring(8).trim()
-            var m = l.match(/^effect\s*[=:]\s*(\S+)/i)
-            if (m) eff = m[1].toLowerCase()
+        var values = {}
+        var mons = []
+        lines(status).forEach(function(l) {
+            var m = l.match(/^monitor=(\S*) \d+x\d+ ?(.*)$/)
+            if (m) {
+                if (m[1] !== "") mons.push({ name: m[1], path: m[2] })
+                return
+            }
+            var eq = l.indexOf("=")
+            if (eq > 0) values[l.substring(0, eq)] = l.substring(eq + 1).trim()
+        })
+
+        currentPath = expandHome(values.current || "")
+        currentEffect = values.effect || ""
+        interval = parseInt(values.interval) || 0
+        paused = values.paused === "true"
+        randomOrder = values.random === "true"
+
+        var config = parts[1] || ""
+        favoritesOnly = /^favorites_only\s*=\s*true/m.test(config)
+        recursive = /^recursive\s*=\s*true/m.test(config)
+
+        var pins = []
+        var table = config.match(/^monitors\s*=\s*\{(.*)\}/m)
+        if (table) {
+            var re = /["']?([A-Za-z0-9_-]+)["']?\s*=\s*("(?:\\.|[^"\\])*"|'[^']*')/g
+            var hit
+            while ((hit = re.exec(table[1])) !== null) pins.push(hit[1])
         }
-        if (cur !== "") root.currentPath = expandHome(cur)
-        if (eff !== "" && root.effects.indexOf(eff) !== -1) root.currentEffect = eff
+
+        // списки меняем только при отличиях, чтобы не сбрасывать прокрутку
+        setIfChanged("pinned", pins)
+        setIfChanged("monitors", mons)
+        setIfChanged("favorites", lines(parts[2] || ""))
+        setIfChanged("banned", lines(parts[3] || ""))
+
+        if (monitor !== "" && !mons.some(function(m) { return m.name === monitor }))
+            monitor = ""
+    }
+
+    function setIfChanged(name, value) {
+        if (JSON.stringify(root[name]) !== JSON.stringify(value)) root[name] = value
+    }
+
+    // ===== Действия: выполняются строго по очереди =====
+    function run(command) {
+        _queue.push(command)
+        pump()
+    }
+
+    function pump() {
+        if (actionProc.running || _queue.length === 0) return
+        actionProc.command = _queue.shift()
+        actionProc.running = true
+    }
+
+    // Команда демону; с учётом выбранного монитора, если scoped
+    function send(args, scoped) {
+        if (!daemonRunning) return
+        var cmd = [iriswallBin]
+        if (scoped && monitor !== "") cmd.push("-o", monitor)
+        run(cmd.concat(args))
+    }
+
+    // Ключи без отдельной команды пишем в конфиг и просим демон перечитать его.
+    // Значения здесь только числа и true/false.
+    function setConfig(key, value) {
+        if (!daemonRunning) return
+        run(["sh", "-c",
+             'f="$1/config.toml"; if grep -q "^$2[[:space:]]*=" "$f"; '
+             + 'then sed -i --follow-symlinks "s/^\\($2[[:space:]]*=[[:space:]]*\\)[^#]*/\\1$3 /" "$f"; '
+             + 'else sed -i --follow-symlinks "1i $2 = $3" "$f"; fi',
+             "sh", configDir, key, String(value)])
+        send(["reload"], false)
+    }
+
+    function removeFromList(file, path) {
+        play("click.wav")
+        run(["sh", "-c",
+             'f="$1"; t="$f.tmp"; grep -vxF -- "$2" "$f" > "$t"; cat "$t" > "$f"; rm -f "$t"',
+             "sh", configDir + "/" + file, path])
     }
 
     function setDaemon(on) {
@@ -81,51 +191,71 @@ Item {
         busyTimer.restart()
     }
 
+    function action(args) {
+        play("click.wav")
+        send(args, true)
+    }
+
     function setEffect(name) {
         if (!daemonRunning) return
         currentEffect = name
         play("click.wav")
-        Quickshell.execDetached([iriswallBin, "effect", name])
+        send(["effect", name], false)
+    }
+
+    function chooseInterval(secs) {
+        play("click.wav")
+        interval = secs
+        paused = false
+        setConfig("interval", secs)
+        send(["resume"], false)
     }
 
     function copyPath() {
+        if (shownPath === "") return
         play("tip.wav")
-        copyProc.running = true
+        Quickshell.execDetached(["sh", "-c", 'printf %s "$1" | wl-copy', "sh", shownPath])
         copied = true
         copiedTimer.restart()
     }
 
-    function reloadDaemon() {
-        if (!daemonRunning) return
-        play("click2.wav")
-        Quickshell.execDetached([iriswallBin, "reload"])
-        reloadTimer.restart()
+    Process {
+        id: stateProc
+        command: ["sh", "-c",
+            '"$1" status || exit 0; echo "@@config"; cat "$2/config.toml"; echo; '
+            + 'echo "@@fav"; cat "$2/favorites.txt" 2>/dev/null; echo; '
+            + 'echo "@@ban"; cat "$2/banned.txt" 2>/dev/null',
+            "sh", root.iriswallBin, root.configDir]
+        stdout: StdioCollector {
+            onStreamFinished: root.parseState(text)
+        }
     }
 
     Process {
-        id: statusProc
-        command: [root.iriswallBin, "status"]
+        id: actionProc
         stdout: StdioCollector {
             onStreamFinished: {
-                root._statusText = text
-                Qt.callLater(root.evaluateStatus)
+                var reply = text.trim()
+                if (reply !== "" && reply.indexOf("ok") !== 0) {
+                    root.notice = reply
+                    noticeTimer.restart()
+                }
             }
         }
-        onExited: function(exitCode, exitStatus) {
-            root._exitOk = exitCode === 0
-            Qt.callLater(root.evaluateStatus)
-        }
-    }
-
-    // Путь копируется в буфер обмена через wl-copy (нужен пакет wl-clipboard)
-    Process {
-        id: copyProc
-        command: ["sh", "-c", "\"$1\" current | tr -d '\\n' | wl-copy", "sh", root.iriswallBin]
+        onExited: Qt.callLater(function() {
+            root.pump()
+            if (!actionProc.running) {
+                root.refresh()
+                settleTimer.restart()   // демону нужно время на декодирование
+            }
+        })
     }
 
     Timer { id: busyTimer;   onTriggered: { root.busy = false; root.refresh() } }
-    Timer { id: reloadTimer; interval: 400; onTriggered: root.refresh() }
+    Timer { id: settleTimer; interval: 900;  onTriggered: root.refresh() }
     Timer { id: copiedTimer; interval: 1500; onTriggered: root.copied = false }
+    Timer { id: noticeTimer; interval: 4000; onTriggered: root.notice = "" }
+    Timer { interval: 4000; repeat: true; running: root.active; onTriggered: root.refresh() }
 
     // ===== Появление =====
     property bool appeared: false
@@ -154,50 +284,51 @@ Item {
         event.accepted = true
     }
 
-    // ===== Кнопка-«таблетка» =====
-    component PillButton: Rectangle {
-        id: pill
+    // ===== Кнопка =====
+    component Chip: Rectangle {
+        id: chip
 
+        property var pal
         property string icon: ""
         property string label: ""
         property bool highlighted: false
-        property color accent: "#5B9BFF"
-        property color fgNormal: "#AAAAAA"
-        property color fgHover: "#FFFFFF"
-        property real iconRotation: 0
+        property color tint: pal.accent
 
         signal clicked()
 
-        implicitHeight: 26
+        implicitHeight: 28
         implicitWidth: row.implicitWidth + 22
-        radius: height / 2
-        color: highlighted ? Qt.rgba(accent.r, accent.g, accent.b, 0.16)
+        radius: 9
+        color: highlighted ? Qt.rgba(tint.r, tint.g, tint.b, 0.20)
              : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
-        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutQuad } }
+        border.width: 1
+        border.color: highlighted ? Qt.rgba(tint.r, tint.g, tint.b, 0.35)
+                    : (activeFocus ? pal.accent : "transparent")
+        activeFocusOnTab: true
+        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: clicked()
+        Behavior on color { ColorAnimation { duration: 160 } }
+
+        readonly property color fg: highlighted ? tint : (ma.containsMouse ? pal.text : pal.dim)
 
         Row {
             id: row
             anchors.centerIn: parent
-            spacing: pill.label !== "" ? 7 : 0
+            spacing: chip.icon !== "" && chip.label !== "" ? 7 : 0
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: pill.icon
+                text: chip.icon
+                color: chip.fg
                 font.pixelSize: 11
                 font.family: "CaskaydiaCove Nerd Font"
-                color: pill.highlighted ? pill.accent : (ma.containsMouse ? pill.fgHover : pill.fgNormal)
-                rotation: pill.iconRotation
-                Behavior on color    { ColorAnimation { duration: 160; easing.type: Easing.OutQuad } }
-                Behavior on rotation { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
             }
             Text {
-                visible: pill.label !== ""
                 anchors.verticalCenter: parent.verticalCenter
-                text: pill.label
+                text: chip.label
+                color: chip.fg
                 font.pixelSize: 11
-                font.weight: Font.Medium
-                color: pill.highlighted ? pill.accent : (ma.containsMouse ? pill.fgHover : pill.fgNormal)
-                Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutQuad } }
+                font.weight: chip.highlighted ? Font.DemiBold : Font.Medium
             }
         }
 
@@ -206,7 +337,71 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: pill.clicked()
+            onClicked: chip.clicked()
+        }
+    }
+
+    // ===== Тумблер =====
+    component Switch: Rectangle {
+        id: sw
+
+        property var pal
+        property bool checked: false
+
+        signal clicked()
+
+        implicitWidth: 36
+        implicitHeight: 20
+        radius: 10
+        color: checked ? pal.accent : Qt.rgba(1, 1, 1, 0.14)
+        border.width: activeFocus ? 1 : 0
+        border.color: pal.text
+        activeFocusOnTab: true
+        Keys.onSpacePressed: clicked()
+        Behavior on color { ColorAnimation { duration: 220 } }
+
+        Rectangle {
+            width: 14
+            height: 14
+            radius: 7
+            anchors.verticalCenter: parent.verticalCenter
+            x: sw.checked ? parent.width - width - 3 : 3
+            color: sw.checked ? "#000000" : "#FFFFFF"
+            Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: sw.clicked()
+        }
+    }
+
+    // ===== Строка настройки с тумблером =====
+    component SwitchRow: Item {
+        id: line
+
+        property var pal
+        property string label: ""
+        property bool checked: false
+
+        signal clicked()
+
+        height: 26
+
+        Text {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: line.label
+            color: line.pal.text
+            font.pixelSize: 12
+        }
+        Switch {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            pal: line.pal
+            checked: line.checked
+            onClicked: line.clicked()
         }
     }
 
@@ -341,7 +536,7 @@ Item {
         Item {
             id: body
             anchors.top: divider.bottom
-            anchors.topMargin: 14
+            anchors.topMargin: 12
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -350,174 +545,443 @@ Item {
             opacity: root.daemonRunning ? 1 : 0.35
             Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutQuad } }
 
-            // Карточка текущих обоев
-            Rectangle {
-                id: card
+            // ----- К какому монитору относятся действия -----
+            Flickable {
+                id: monitorBar
                 anchors.top: parent.top
                 anchors.left: parent.left
+                anchors.right: unpinChip.visible ? unpinChip.left : parent.right
+                anchors.rightMargin: unpinChip.visible ? 8 : 0
+                height: 28
+                clip: true
+                contentWidth: monitorRow.width
+                boundsBehavior: Flickable.StopAtBounds
+
+                Row {
+                    id: monitorRow
+                    spacing: 6
+
+                    Chip {
+                        pal: root.pal
+                        icon: "\uf108"
+                        label: "All monitors"
+                        highlighted: root.monitor === ""
+                        onClicked: root.monitor = ""
+                    }
+
+                    Repeater {
+                        model: root.monitors
+
+                        delegate: Chip {
+                            required property var modelData
+
+                            pal: root.pal
+                            icon: root.pinned.indexOf(modelData.name) !== -1 ? "\uf08d" : ""
+                            label: modelData.name
+                            highlighted: root.monitor === modelData.name
+                            onClicked: root.monitor = modelData.name
+                        }
+                    }
+                }
+            }
+
+            Chip {
+                id: unpinChip
+                anchors.top: parent.top
                 anchors.right: parent.right
-                height: 84
-                radius: 14
-                color: Qt.rgba(1, 1, 1, 0.04)
-                border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.06)
+                visible: root.monitor !== "" && root.monitorPinned
+                pal: root.pal
+                icon: "\uf0e2"
+                label: "Use shared wallpaper"
+                onClicked: root.action(["unpin"])
+            }
+
+            // ----- Левая колонка: что сейчас на экране -----
+            Column {
+                id: leftCol
+                anchors.top: monitorBar.bottom
+                anchors.topMargin: 12
+                anchors.left: parent.left
+                width: 220
+                spacing: 8
 
                 ClippingRectangle {
-                    id: thumb
-                    anchors.left: parent.left
-                    anchors.leftMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 107
-                    height: 60
-                    radius: 10
+                    width: parent.width
+                    height: 124
+                    radius: 12
                     color: "#111111"
 
                     Image {
                         anchors.fill: parent
-                        source: root.currentPath !== "" ? "file://" + encodeURI(root.currentPath) : ""
-                        sourceSize.width: 240
-                        sourceSize.height: 135
+                        source: root.fileUrl(root.shownPath)
+                        sourceSize.width: 440
+                        sourceSize.height: 248
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                         cache: false
                         opacity: status === Image.Ready ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutQuint } }
+                        Behavior on opacity { NumberAnimation { duration: 250 } }
                     }
                 }
 
-                Column {
-                    anchors.left: thumb.right
-                    anchors.leftMargin: 14
-                    anchors.right: parent.right
-                    anchors.rightMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 5
+                Text {
+                    width: parent.width
+                    height: 16
+                    text: root.notice !== "" ? root.notice : root.currentName
+                    elide: Text.ElideMiddle
+                    horizontalAlignment: Text.AlignHCenter
+                    color: root.notice !== "" ? root.dangerColor : root.textColor
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
 
-                    Text {
-                        text: "CURRENT WALLPAPER"
-                        color: root.textDisabledColor
-                        font.pixelSize: 9
-                        font.letterSpacing: 1.2
-                        font.weight: Font.DemiBold
+                Row {
+                    spacing: 6
+                    Chip {
+                        width: 52
+                        pal: root.pal
+                        icon: "\uf048"
+                        onClicked: root.action(["prev"])
                     }
-
-                    Text {
-                        width: parent.width
-                        text: root.currentName
-                        elide: Text.ElideMiddle
-                        color: root.textColor
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
+                    Chip {
+                        width: 104
+                        pal: root.pal
+                        icon: "\uf074"
+                        label: "Shuffle"
+                        onClicked: root.action(["random"])
                     }
+                    Chip {
+                        width: 52
+                        pal: root.pal
+                        icon: "\uf051"
+                        onClicked: root.action(["next"])
+                    }
+                }
 
-                    Row {
-                        spacing: 6
+                Row {
+                    spacing: 6
+                    Chip {
+                        width: 107
+                        pal: root.pal
+                        icon: root.isFavorite ? "\uf004" : "\uf08a"
+                        label: root.isFavorite ? "Favorite" : "Add favorite"
+                        highlighted: root.isFavorite
+                        onClicked: root.action([root.isFavorite ? "unfav" : "fav"])
+                    }
+                    Chip {
+                        width: 107
+                        pal: root.pal
+                        tint: root.dangerColor
+                        icon: "\uf05e"
+                        label: "Ban"
+                        onClicked: root.action(["ban"])
+                    }
+                }
 
-                        PillButton {
-                            icon: root.copied ? "\uf00c" : "\uf0c5"
-                            label: root.copied ? "Copied" : "Copy path"
-                            highlighted: root.copied
-                            accent: root.accentColor
-                            fgNormal: root.textSecondaryColor
-                            fgHover: root.textColor
-                            onClicked: root.copyPath()
+                Row {
+                    spacing: 6
+                    Chip {
+                        width: 107
+                        pal: root.pal
+                        icon: root.copied ? "\uf00c" : "\uf0c5"
+                        label: root.copied ? "Copied" : "Copy path"
+                        highlighted: root.copied
+                        onClicked: root.copyPath()
+                    }
+                    Chip {
+                        width: 107
+                        pal: root.pal
+                        icon: "\uf021"
+                        label: "Reload"
+                        onClicked: {
+                            root.play("click2.wav")
+                            root.send(["reload"], false)
                         }
+                    }
+                }
+            }
 
-                        PillButton {
-                            id: reloadBtn
-                            icon: "\uf021"
-                            label: "Reload"
-                            accent: root.accentColor
-                            fgNormal: root.textSecondaryColor
-                            fgHover: root.textColor
-                            onClicked: {
-                                iconRotation += 360
-                                root.reloadDaemon()
+            // ----- Правая колонка: вкладки -----
+            Item {
+                id: rightCol
+                anchors.top: leftCol.top
+                anchors.left: leftCol.right
+                anchors.leftMargin: 16
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+
+                Rectangle {
+                    id: tabs
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: 32
+                    radius: 11
+                    color: Qt.rgba(1, 1, 1, 0.05)
+
+                    readonly property real cellW: (width - 6) / 4
+
+                    Rectangle {
+                        x: 3 + root.tab * tabs.cellW
+                        y: 3
+                        width: tabs.cellW
+                        height: parent.height - 6
+                        radius: 8
+                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.20)
+                        Behavior on x { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                    }
+
+                    Repeater {
+                        model: ["Effects", "Auto", "Favorites", "Banned"]
+
+                        delegate: Item {
+                            id: tabCell
+
+                            required property string modelData
+                            required property int index
+
+                            x: 3 + index * tabs.cellW
+                            width: tabs.cellW
+                            height: tabs.height
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: tabCell.modelData
+                                font.pixelSize: 11
+                                font.weight: root.tab === tabCell.index ? Font.DemiBold : Font.Medium
+                                color: root.tab === tabCell.index ? root.accentColor
+                                     : (tabMouse.containsMouse ? root.textColor : root.textSecondaryColor)
+                            }
+
+                            MouseArea {
+                                id: tabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.play("click.wav")
+                                    root.tab = tabCell.index
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // Эффекты
-            Text {
-                id: effectLabel
-                anchors.top: card.bottom
-                anchors.topMargin: 16
-                anchors.left: parent.left
-                anchors.leftMargin: 2
-                text: "EFFECT"
-                color: root.textDisabledColor
-                font.pixelSize: 9
-                font.letterSpacing: 1.2
-                font.weight: Font.DemiBold
-            }
+                Item {
+                    id: panel
+                    anchors.top: tabs.bottom
+                    anchors.topMargin: 12
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
 
-            // Сегментированный переключатель со скользящим выделением
-            Rectangle {
-                id: segment
-                anchors.top: effectLabel.bottom
-                anchors.topMargin: 8
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 36
-                radius: 12
-                color: Qt.rgba(1, 1, 1, 0.05)
-                border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.06)
+                    // ----- Эффекты -----
+                    Column {
+                        anchors.fill: parent
+                        spacing: 8
+                        visible: root.tab === 0
 
-                readonly property int pad: 3
-                readonly property real cellW: (width - pad * 2) / root.effects.length
-                readonly property int selIndex: root.effects.indexOf(root.currentEffect)
+                        Chip {
+                            width: parent.width
+                            height: 34
+                            pal: root.pal
+                            icon: "\uf074"
+                            label: "Random effect each time"
+                            highlighted: root.currentEffect === "random"
+                            onClicked: root.setEffect("random")
+                        }
 
-                Rectangle {
-                    x: segment.pad + Math.max(0, segment.selIndex) * segment.cellW
-                    y: segment.pad
-                    width: segment.cellW
-                    height: segment.height - segment.pad * 2
-                    radius: 9
-                    opacity: segment.selIndex >= 0 ? 1 : 0
-                    color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.20)
-                    border.width: 1
-                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
+                        Grid {
+                            id: effectGrid
+                            width: parent.width
+                            columns: 2
+                            spacing: 6
 
-                    Behavior on x       { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-                    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutQuad } }
-                }
+                            Repeater {
+                                model: root.effects
 
-                Repeater {
-                    model: root.effects
+                                delegate: Chip {
+                                    required property string modelData
 
-                    delegate: Item {
-                        id: cell
+                                    width: (effectGrid.width - 6) / 2
+                                    pal: root.pal
+                                    label: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                                    highlighted: root.currentEffect === modelData
+                                    onClicked: root.setEffect(modelData)
+                                }
+                            }
+                        }
+                    }
 
-                        required property string modelData
-                        required property int index
-
-                        readonly property bool selected: index === segment.selIndex
-
-                        x: segment.pad + index * segment.cellW
-                        y: segment.pad
-                        width: segment.cellW
-                        height: segment.height - segment.pad * 2
+                    // ----- Автосмена -----
+                    Column {
+                        anchors.fill: parent
+                        spacing: 6
+                        visible: root.tab === 1
 
                         Text {
-                            anchors.centerIn: parent
-                            text: cell.modelData.charAt(0).toUpperCase() + cell.modelData.slice(1)
+                            text: root.interval === 0 ? "Change wallpaper automatically"
+                                : (root.paused ? "Auto-change is paused" : "Change wallpaper every")
+                            color: root.textSecondaryColor
                             font.pixelSize: 11
-                            font.weight: cell.selected ? Font.DemiBold : Font.Medium
-                            color: cell.selected ? root.accentColor
-                                 : (cellMouse.containsMouse ? root.textColor : root.textSecondaryColor)
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutQuad } }
                         }
 
-                        MouseArea {
-                            id: cellMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.setEffect(cell.modelData)
+                        Grid {
+                            id: intervalGrid
+                            width: parent.width
+                            columns: 3
+                            spacing: 6
+
+                            Repeater {
+                                model: root.intervals
+
+                                delegate: Chip {
+                                    required property var modelData
+
+                                    width: (intervalGrid.width - 12) / 3
+                                    pal: root.pal
+                                    label: modelData.label
+                                    highlighted: root.interval === modelData.secs
+                                    onClicked: root.chooseInterval(modelData.secs)
+                                }
+                            }
                         }
+
+                        SwitchRow {
+                            width: parent.width
+                            pal: root.pal
+                            label: "Pause"
+                            enabled: root.interval > 0
+                            opacity: enabled ? 1 : 0.4
+                            checked: root.paused
+                            onClicked: {
+                                root.play("switch.wav")
+                                root.send([root.paused ? "resume" : "pause"], false)
+                            }
+                        }
+                        SwitchRow {
+                            width: parent.width
+                            pal: root.pal
+                            label: "Random order"
+                            checked: root.randomOrder
+                            onClicked: {
+                                root.play("switch.wav")
+                                root.setConfig("random", !root.randomOrder)
+                            }
+                        }
+                        SwitchRow {
+                            width: parent.width
+                            pal: root.pal
+                            label: "Only favorites"
+                            checked: root.favoritesOnly
+                            onClicked: {
+                                root.play("switch.wav")
+                                root.setConfig("favorites_only", !root.favoritesOnly)
+                            }
+                        }
+                        SwitchRow {
+                            width: parent.width
+                            pal: root.pal
+                            label: "Include subfolders"
+                            checked: root.recursive
+                            onClicked: {
+                                root.play("switch.wav")
+                                root.setConfig("recursive", !root.recursive)
+                            }
+                        }
+                    }
+
+                    // ----- Избранное и бан: один список на две вкладки -----
+                    ListView {
+                        id: list
+
+                        readonly property bool bans: root.tab === 3
+
+                        anchors.fill: parent
+                        visible: root.tab >= 2
+                        clip: true
+                        spacing: 6
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: root.tab === 2 ? root.favorites : (bans ? root.banned : [])
+
+                        delegate: Rectangle {
+                            id: entry
+
+                            required property string modelData
+
+                            width: list.width
+                            height: 44
+                            radius: 10
+                            color: Qt.rgba(1, 1, 1, 0.05)
+
+                            ClippingRectangle {
+                                id: mini
+                                anchors.left: parent.left
+                                anchors.leftMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 57
+                                height: 32
+                                radius: 6
+                                color: "#111111"
+
+                                Image {
+                                    anchors.fill: parent
+                                    source: root.fileUrl(entry.modelData)
+                                    sourceSize.width: 114
+                                    sourceSize.height: 64
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: false
+                                }
+                            }
+
+                            Text {
+                                anchors.left: mini.right
+                                anchors.leftMargin: 10
+                                anchors.right: buttons.left
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.baseName(entry.modelData)
+                                elide: Text.ElideMiddle
+                                color: root.textColor
+                                font.pixelSize: 11
+                            }
+
+                            Row {
+                                id: buttons
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+
+                                Chip {
+                                    visible: !list.bans
+                                    pal: root.pal
+                                    label: "Set"
+                                    onClicked: root.action(["set", entry.modelData])
+                                }
+                                Chip {
+                                    pal: root.pal
+                                    label: list.bans ? "Unban" : "Remove"
+                                    onClicked: root.removeFromList(
+                                        list.bans ? "banned.txt" : "favorites.txt",
+                                        entry.modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        width: parent.width - 24
+                        visible: list.visible && list.count === 0
+                        text: list.bans
+                              ? "Nothing banned. Ban hides a wallpaper from Next and Shuffle."
+                              : "No favorites yet. Use “Add favorite” under the preview."
+                        wrapMode: Text.WordWrap
+                        horizontalAlignment: Text.AlignHCenter
+                        color: root.textSecondaryColor
+                        font.pixelSize: 11
                     }
                 }
             }

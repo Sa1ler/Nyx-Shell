@@ -1,17 +1,17 @@
 {
   "theme": {
-    "current": "golden"
+    "current": "year"
   },
   "launcher": {
     "maxResults": 20,
     "searchDebounce": 100,
     "showIcons": true,
     "usageRanks": {
-      "Firefox": 84,
+      "Firefox": 87,
       "Files": 8,
       "Terminal": 23,
       "Telegram": 19,
-      "Happ": 65,
+      "Happ": 67,
       "Bluetooth Manager": 1,
       "btop++": 2,
       "Ski": 4,
