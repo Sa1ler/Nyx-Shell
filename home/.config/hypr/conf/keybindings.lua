@@ -152,8 +152,6 @@ hl.bind(mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:mag
 -- =============================================================================
 
 -- 8.1 Громкость ---------------------------------------------------------------
-hl.bind("F2",                   exec(volumeDown))
-hl.bind("F3",                   exec(volumeUp))
 hl.bind("XF86AudioLowerVolume", exec(volumeDown))
 hl.bind("XF86AudioRaiseVolume", exec(volumeUp))
 hl.bind("XF86AudioMute",        exec(volumeMute))
@@ -169,7 +167,5 @@ hl.bind("XF86AudioPrev",  exec("playerctl previous"),   { locked = true })
 -- =============================================================================
 -- 9. ЯРКОСТЬ
 -- =============================================================================
-hl.bind("F5",                    exec(brightnessDown))
-hl.bind("F6",                    exec(brightnessUp))
 hl.bind("XF86MonBrightnessDown", exec(brightnessDown))
 hl.bind("XF86MonBrightnessUp",   exec(brightnessUp))
