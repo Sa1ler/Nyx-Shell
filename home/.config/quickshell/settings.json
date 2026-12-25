@@ -1,6 +1,6 @@
 {
   "theme": {
-    "current": "year"
+    "current": "golden"
   },
   "launcher": {
     "maxResults": 20,
@@ -25,7 +25,7 @@
       "LibreOffice Base": 1,
       "LibreOffice Writer": 3,
       "Сведения о Xfce": 2,
-      "Chromium": 15,
+      "Chromium": 16,
       "Ghostty": 2,
       "kitty": 1,
       "Расширенная конфигурация сети": 4,
