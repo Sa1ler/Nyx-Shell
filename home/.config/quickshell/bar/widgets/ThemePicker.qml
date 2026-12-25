@@ -179,14 +179,15 @@ Item {
             font.family: "JetBrains Mono"
         }
 
-        TextInput {
+        AnimatedInput {
             id: searchInput
             anchors.left: searchIcon.right
             anchors.leftMargin: 10
             anchors.right: counter.left
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            color: root.textColor
+            letterColor: root.textColor
+            accentColor: root.accentColor
             font.pixelSize: 14
             clip: true
             selectByMouse: true
