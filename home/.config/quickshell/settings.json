@@ -7,7 +7,7 @@
     "searchDebounce": 100,
     "showIcons": true,
     "usageRanks": {
-      "Firefox": 98,
+      "Firefox": 100,
       "Files": 8,
       "Terminal": 23,
       "Telegram": 24,
@@ -25,7 +25,7 @@
       "LibreOffice Base": 1,
       "LibreOffice Writer": 3,
       "Сведения о Xfce": 2,
-      "Chromium": 16,
+      "Chromium": 17,
       "Ghostty": 2,
       "kitty": 1,
       "Расширенная конфигурация сети": 4,
