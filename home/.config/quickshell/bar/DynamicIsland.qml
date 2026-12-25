@@ -38,6 +38,7 @@ PanelWindow {
     readonly property int modeBluetooth: 8
     readonly property int modePower: 9
     readonly property int modeSettings: 10
+    readonly property int modeMonitor: 11
 
     property int currentMode: modeNone
     readonly property bool anyModeActive: currentMode !== modeNone
@@ -56,7 +57,8 @@ PanelWindow {
         [400, 420],                    // wifi
         [400, 420],                    // bluetooth
         [460, 200],                    // power
-        [640, 420]                     // settings
+        [640, 420],                    // settings
+        [640, 380]                     // monitor
     ]
 
     readonly property int targetWidth: sizes[currentMode][0]
@@ -159,7 +161,8 @@ PanelWindow {
         wifi: modeWifi,
         bluetooth: modeBluetooth,
         power: modePower,
-        settings: modeSettings
+        settings: modeSettings,
+        monitor: modeMonitor
     })
 
     // hasOwnProperty вместо `in`: имена вроде "toString" из IPC не должны проходить
@@ -546,6 +549,21 @@ PanelWindow {
                     theme: root.theme
                     soundManager: root.soundManager
                     active: root.currentMode === root.modePower
+                    enabled: active
+                    onClose: root.currentMode = root.modeNone
+                }
+            }
+
+            FadeLoader {
+                speed: root.animSpeed
+                box: root.sizes[root.modeMonitor]
+                inset: 12
+                shown: root.currentMode === root.modeMonitor
+                sourceComponent: MonitorPopup {
+                    anchors.fill: parent
+                    theme: root.theme
+                    soundManager: root.soundManager
+                    active: root.currentMode === root.modeMonitor
                     enabled: active
                     onClose: root.currentMode = root.modeNone
                 }
