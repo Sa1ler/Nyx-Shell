@@ -327,24 +327,57 @@ Item {
         property string icon: ""
         property string label: ""
         property bool highlighted: false
+        property bool soft: false       // подкрашена своим цветом и без выбора
         property color tint: pal.accent
+        readonly property color ink: "#0B0B0F"
 
         signal clicked()
+        readonly property alias hovered: ma.containsMouse
+        readonly property alias pressed: ma.pressed
+        scale: ma.pressed ? 0.94 : 1
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
 
         implicitHeight: 28
         implicitWidth: row.implicitWidth + 22
-        radius: 9
-        color: highlighted ? Qt.rgba(tint.r, tint.g, tint.b, 0.20)
-             : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06))
-        border.width: 1
-        border.color: highlighted ? Qt.rgba(tint.r, tint.g, tint.b, 0.35)
-                    : (activeFocus ? pal.accent : "transparent")
+        radius: 10
+        color: highlighted ? (ma.containsMouse ? Qt.lighter(tint, 1.1) : tint)
+             : soft ? Qt.rgba(tint.r, tint.g, tint.b, ma.containsMouse ? 0.22 : 0.12)
+             : Qt.rgba(1, 1, 1, ma.containsMouse ? 0.13 : 0.07)
+        border.width: activeFocus ? 2 : 0
+        border.color: pal.text
         activeFocusOnTab: true
         Keys.onReturnPressed: clicked()
         Keys.onSpacePressed: clicked()
-        Behavior on color { ColorAnimation { duration: 160 } }
+        Behavior on color { ColorAnimation { duration: 180 } }
 
-        readonly property color fg: highlighted ? tint : (ma.containsMouse ? pal.text : pal.dim)
+        readonly property color fg: highlighted ? ink : soft ? tint : pal.text
+
+        // Волна расходится из точки нажатия и не выходит за скругление
+        ClippingRectangle {
+            anchors.fill: parent
+            radius: chip.radius
+            color: "transparent"
+
+            Rectangle {
+                id: wave
+                property real cx: 0
+                property real cy: 0
+                property real size: 0
+                x: cx - size / 2
+                y: cy - size / 2
+                width: size
+                height: size
+                radius: size / 2
+                color: chip.highlighted ? "#FFFFFF" : chip.tint
+                opacity: 0
+            }
+        }
+
+        ParallelAnimation {
+            id: ripple
+            NumberAnimation { target: wave; property: "size"; from: 0; to: chip.width * 2.4; duration: 450; easing.type: Easing.OutCubic }
+            NumberAnimation { target: wave; property: "opacity"; from: 0.45; to: 0; duration: 450 }
+        }
 
         Row {
             id: row
@@ -363,7 +396,7 @@ Item {
                 text: chip.label
                 color: chip.fg
                 font.pixelSize: 11
-                font.weight: chip.highlighted ? Font.DemiBold : Font.Medium
+                font.weight: Font.DemiBold
             }
         }
 
@@ -372,6 +405,11 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
+            onPressed: function(mouse) {
+                wave.cx = mouse.x
+                wave.cy = mouse.y
+                ripple.restart()
+            }
             onClicked: chip.clicked()
         }
     }
@@ -424,8 +462,15 @@ Item {
 
         height: 26
 
+        Rectangle {
+            anchors.fill: parent
+            radius: 9
+            color: Qt.rgba(1, 1, 1, 0.05)
+        }
+
         Text {
             anchors.left: parent.left
+            anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             text: line.label
             color: line.pal.text
@@ -433,6 +478,7 @@ Item {
         }
         Switch {
             anchors.right: parent.right
+            anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
             pal: line.pal
             checked: line.checked
@@ -460,130 +506,230 @@ Item {
         }
     }
 
+    // ===== Круглая кнопка на превью =====
+    component DockButton: Chip {
+        id: dockButton
+
+        property string hint: ""
+        property bool alignEnd: false   // подсказка крайних кнопок не вылезает за край
+
+        pal: root.pal
+        width: 30
+        height: 30
+        radius: width / 2
+        scale: pressed ? 0.9 : (hovered ? 1.12 : 1)
+
+        Rectangle {
+            x: dockButton.alignEnd ? parent.width - width : (parent.width - width) / 2
+            y: dockButton.hovered ? -height - 10 : -height - 4
+            width: tip.implicitWidth + 16
+            height: 24
+            radius: 8
+            color: "#F2FFFFFF"
+            opacity: dockButton.hovered ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+            Behavior on y       { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+            Text {
+                id: tip
+                anchors.centerIn: parent
+                text: dockButton.hint
+                color: "#0B0B0F"
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+            }
+        }
+    }
+
     // ===== Контент =====
     Item {
         id: content
         anchors.fill: parent
-        anchors.margins: 18
+        anchors.margins: 10
 
-        // ----- Заголовок + переключатель -----
-        Item {
-            id: header
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 36
-
-            Rectangle {
-                id: tile
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                width: 36
-                height: 36
-                radius: 11
-                color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "\uf03e"
-                    color: root.accentColor
-                    font.pixelSize: 15
-                    font.family: "CaskaydiaCove Nerd Font"
-                }
-            }
-
-            Column {
-                anchors.left: tile.right
-                anchors.leftMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 3
-
-                Text {
-                    text: "Iriswall settings"
-                    color: root.textColor
-                    font.pixelSize: 15
-                    font.weight: Font.DemiBold
-                }
-
-                Row {
-                    spacing: 6
-
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 6
-                        height: 6
-                        radius: 3
-                        color: root.daemonRunning ? "#4ADE80" : root.textDisabledColor
-                        Behavior on color { ColorAnimation { duration: 250 } }
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.daemonRunning ? "Daemon running" : "Daemon stopped"
-                        color: root.textSecondaryColor
-                        font.pixelSize: 10
-                    }
-                }
-            }
-
-            // Переключатель
-            Rectangle {
-                id: toggle
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: 44
-                height: 24
-                radius: 12
-                color: root.daemonRunning ? root.accentColor : Qt.rgba(1, 1, 1, 0.14)
-                opacity: root.busy ? 0.6 : 1
-                Behavior on color   { ColorAnimation { duration: 220; easing.type: Easing.OutQuad } }
-                Behavior on opacity { NumberAnimation { duration: 160 } }
-
-                Rectangle {
-                    width: 18
-                    height: 18
-                    radius: 9
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: root.daemonRunning ? parent.width - width - 3 : 3
-                    color: root.daemonRunning ? "#000000" : "#FFFFFF"
-                    Behavior on x     { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
-                    Behavior on color { ColorAnimation { duration: 200 } }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.setDaemon(!root.daemonRunning)
-                }
-            }
-        }
-
-        Rectangle {
-            id: divider
-            anchors.top: header.bottom
-            anchors.topMargin: 12
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 1
-            color: Qt.rgba(1, 1, 1, 0.07)
-        }
-
-        // ----- Тело: гаснет и блокируется, пока демон выключен -----
+        // Всё, что гаснет и блокируется, пока демон выключен
         Item {
             id: body
-            anchors.top: divider.bottom
-            anchors.topMargin: 12
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
+            anchors.fill: parent
 
             enabled: root.daemonRunning
             opacity: root.daemonRunning ? 1 : 0.35
             Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutQuad } }
 
+            // ----- Текущие обои -----
+            ClippingRectangle {
+                id: hero
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: monitorBar.top
+                anchors.bottomMargin: 10
+                radius: 14
+                color: "#111111"
+
+                HoverHandler { id: heroHover }
+
+                Item {
+                    anchors.fill: parent
+                    scale: heroHover.hovered ? 1.04 : 1
+                    Behavior on scale { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
+
+                    // прежние обои остаются, пока грузятся новые
+                    Image {
+                        id: back
+                        anchors.fill: parent
+                        sourceSize.width: 1040
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                    }
+
+                    Image {
+                        id: front
+                        anchors.fill: parent
+                        source: root.fileUrl(root.shownPath)
+                        sourceSize.width: 1040
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                        opacity: 0
+
+                        onStatusChanged: {
+                            if (status === Image.Ready) {
+                                reveal.restart()
+                            } else {
+                                reveal.stop()
+                                opacity = 0
+                                if (status === Image.Null) back.source = ""
+                            }
+                        }
+                    }
+
+                    SequentialAnimation {
+                        id: reveal
+                        ParallelAnimation {
+                            NumberAnimation { target: front; property: "opacity"; from: 0; to: 1; duration: 450 }
+                            NumberAnimation { target: front; property: "scale"; from: 1.12; to: 1; duration: 600; easing.type: Easing.OutCubic }
+                        }
+                        ScriptAction { script: back.source = front.source }
+                    }
+                }
+
+                // клик по превью не закрывает панель
+                MouseArea { anchors.fill: parent }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 64
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "#CC000000" }
+                        GradientStop { position: 1.0; color: "transparent" }
+                    }
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 88
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 1.0; color: "#EE000000" }
+                    }
+                }
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.right: dock.left
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: dock.verticalCenter
+                    text: root.notice !== "" ? root.notice : root.currentName
+                    elide: Text.ElideMiddle
+                    color: root.notice !== "" ? root.dangerColor : "#FFFFFF"
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                }
+
+                Rectangle {
+                    anchors.fill: dock
+                    anchors.margins: -5
+                    radius: height / 2
+                    color: "#99000000"
+                    border.width: 1
+                    border.color: "#26FFFFFF"
+                }
+
+                Row {
+                    id: dock
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 13
+                    spacing: 4
+
+                    DockButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "\uf048"
+                        hint: "Previous"
+                        onClicked: root.action(["prev"])
+                    }
+                    DockButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "\uf074"
+                        hint: "Shuffle"
+                        width: 38
+                        height: 38
+                        highlighted: true
+                        onClicked: root.action(["random"])
+                    }
+                    DockButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "\uf051"
+                        hint: "Next"
+                        onClicked: root.action(["next"])
+                    }
+                    DockButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: root.isFavorite ? "\uf004" : "\uf08a"
+                        hint: root.isFavorite ? "Remove from favorites" : "Add favorite"
+                        highlighted: root.isFavorite
+                        onClicked: root.action([root.isFavorite ? "unfav" : "fav"])
+                    }
+                    DockButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "\uf05e"
+                        hint: "Ban"
+                        tint: root.dangerColor
+                        soft: true
+                        onClicked: root.action(["ban"])
+                    }
+                    DockButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: root.copied ? "\uf00c" : "\uf0c5"
+                        hint: root.copied ? "Copied" : "Copy path"
+                        alignEnd: true
+                        onClicked: root.copyPath()
+                    }
+                    DockButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "\uf021"
+                        hint: "Reload"
+                        alignEnd: true
+                        onClicked: {
+                            root.play("click2.wav")
+                            root.send(["reload"], false)
+                        }
+                    }
+                }
+            }
+
             // ----- К какому монитору относятся действия -----
             Flickable {
                 id: monitorBar
-                anchors.top: parent.top
+                anchors.bottom: tabs.top
+                anchors.bottomMargin: 10
                 anchors.left: parent.left
                 anchors.right: unpinChip.visible ? unpinChip.left : parent.right
                 anchors.rightMargin: unpinChip.visible ? 8 : 0
@@ -622,7 +768,7 @@ Item {
 
             Chip {
                 id: unpinChip
-                anchors.top: parent.top
+                anchors.top: monitorBar.top
                 anchors.right: parent.right
                 visible: root.monitor !== "" && root.monitorPinned
                 pal: root.pal
@@ -631,123 +777,10 @@ Item {
                 onClicked: root.action(["unpin"])
             }
 
-            // ----- Левая колонка: что сейчас на экране -----
-            Column {
-                id: leftCol
-                anchors.top: monitorBar.bottom
-                anchors.topMargin: 12
-                anchors.left: parent.left
-                width: 220
-                spacing: 8
-
-                ClippingRectangle {
-                    width: parent.width
-                    height: 124
-                    radius: 12
-                    color: "#111111"
-
-                    Image {
-                        anchors.fill: parent
-                        source: root.fileUrl(root.shownPath)
-                        sourceSize.width: 440
-                        sourceSize.height: 248
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        cache: false
-                        opacity: status === Image.Ready ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 250 } }
-                    }
-                }
-
-                Text {
-                    width: parent.width
-                    height: 16
-                    text: root.notice !== "" ? root.notice : root.currentName
-                    elide: Text.ElideMiddle
-                    horizontalAlignment: Text.AlignHCenter
-                    color: root.notice !== "" ? root.dangerColor : root.textColor
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                }
-
-                Row {
-                    spacing: 6
-                    Chip {
-                        width: 52
-                        pal: root.pal
-                        icon: "\uf048"
-                        onClicked: root.action(["prev"])
-                    }
-                    Chip {
-                        width: 104
-                        pal: root.pal
-                        icon: "\uf074"
-                        label: "Shuffle"
-                        onClicked: root.action(["random"])
-                    }
-                    Chip {
-                        width: 52
-                        pal: root.pal
-                        icon: "\uf051"
-                        onClicked: root.action(["next"])
-                    }
-                }
-
-                Row {
-                    spacing: 6
-                    Chip {
-                        width: 107
-                        pal: root.pal
-                        icon: root.isFavorite ? "\uf004" : "\uf08a"
-                        label: root.isFavorite ? "Favorite" : "Add favorite"
-                        highlighted: root.isFavorite
-                        onClicked: root.action([root.isFavorite ? "unfav" : "fav"])
-                    }
-                    Chip {
-                        width: 107
-                        pal: root.pal
-                        tint: root.dangerColor
-                        icon: "\uf05e"
-                        label: "Ban"
-                        onClicked: root.action(["ban"])
-                    }
-                }
-
-                Row {
-                    spacing: 6
-                    Chip {
-                        width: 107
-                        pal: root.pal
-                        icon: root.copied ? "\uf00c" : "\uf0c5"
-                        label: root.copied ? "Copied" : "Copy path"
-                        highlighted: root.copied
-                        onClicked: root.copyPath()
-                    }
-                    Chip {
-                        width: 107
-                        pal: root.pal
-                        icon: "\uf021"
-                        label: "Reload"
-                        onClicked: {
-                            root.play("click2.wav")
-                            root.send(["reload"], false)
-                        }
-                    }
-                }
-            }
-
-            // ----- Правая колонка: вкладки -----
-            Item {
-                id: rightCol
-                anchors.top: leftCol.top
-                anchors.left: leftCol.right
-                anchors.leftMargin: 16
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-
                 Rectangle {
                     id: tabs
-                    anchors.top: parent.top
+                    anchors.bottom: panel.top
+                    anchors.bottomMargin: 10
                     anchors.left: parent.left
                     anchors.right: parent.right
                     height: 32
@@ -762,7 +795,7 @@ Item {
                         width: tabs.cellW
                         height: parent.height - 6
                         radius: 8
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.20)
+                        color: root.accentColor
                         Behavior on x { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                     }
 
@@ -779,13 +812,32 @@ Item {
                             width: tabs.cellW
                             height: tabs.height
 
-                            Text {
+                            Row {
+                                id: tabContent
                                 anchors.centerIn: parent
-                                text: tabCell.modelData
-                                font.pixelSize: 11
-                                font.weight: root.tab === tabCell.index ? Font.DemiBold : Font.Medium
-                                color: root.tab === tabCell.index ? root.accentColor
-                                     : (tabMouse.containsMouse ? root.textColor : root.textSecondaryColor)
+                                spacing: 6
+                                scale: tabMouse.pressed ? 0.92 : 1
+                                Behavior on scale { NumberAnimation { duration: 140 } }
+
+                                readonly property color fg: root.tab === tabCell.index ? "#0B0B0F"
+                                    : (tabMouse.containsMouse ? root.textColor : root.textSecondaryColor)
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: ["\uf0d0", "\uf017", "\uf004", "\uf05e"][tabCell.index]
+                                    font.family: "CaskaydiaCove Nerd Font"
+                                    font.pixelSize: 11
+                                    color: tabContent.fg
+                                    Behavior on color { ColorAnimation { duration: 180 } }
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: tabCell.modelData
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                    color: tabContent.fg
+                                    Behavior on color { ColorAnimation { duration: 180 } }
+                                }
                             }
 
                             MouseArea {
@@ -804,11 +856,21 @@ Item {
 
                 Item {
                     id: panel
-                    anchors.top: tabs.bottom
-                    anchors.topMargin: 12
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
+                    height: 112
+                    transform: Translate { id: panelShift }
+
+                    Connections {
+                        target: root
+                        function onTabChanged() { tabIn.restart() }
+                    }
+                    ParallelAnimation {
+                        id: tabIn
+                        NumberAnimation { target: panel; property: "opacity"; from: 0; to: 1; duration: 220 }
+                        NumberAnimation { target: panelShift; property: "y"; from: 10; to: 0; duration: 280; easing.type: Easing.OutCubic }
+                    }
 
                     // ----- Эффекты -----
                     Loader {
@@ -820,7 +882,7 @@ Item {
 
                             Chip {
                                 width: parent.width
-                                height: 34
+                                height: 32
                                 pal: root.pal
                                 icon: "\uf074"
                                 label: "Random effect each time"
@@ -831,7 +893,7 @@ Item {
                             Grid {
                                 id: effectGrid
                                 width: parent.width
-                                columns: 2
+                                columns: 5
                                 spacing: 6
 
                                 Repeater {
@@ -840,7 +902,7 @@ Item {
                                     delegate: Chip {
                                         required property string modelData
 
-                                        width: (effectGrid.width - 6) / 2
+                                        width: (effectGrid.width - 24) / 5
                                         pal: root.pal
                                         label: modelData.charAt(0).toUpperCase() + modelData.slice(1)
                                         highlighted: root.currentEffect === modelData
@@ -869,7 +931,7 @@ Item {
                             Grid {
                                 id: intervalGrid
                                 width: parent.width
-                                columns: 3
+                                columns: 6
                                 spacing: 6
 
                                 Repeater {
@@ -878,7 +940,7 @@ Item {
                                     delegate: Chip {
                                         required property var modelData
 
-                                        width: (intervalGrid.width - 12) / 3
+                                        width: (intervalGrid.width - 30) / 6
                                         pal: root.pal
                                         label: modelData.label
                                         highlighted: root.interval === modelData.secs
@@ -887,46 +949,53 @@ Item {
                                 }
                             }
 
-                            SwitchRow {
+                            Grid {
+                                id: switchGrid
                                 width: parent.width
-                                pal: root.pal
-                                label: "Pause"
-                                enabled: root.interval > 0
-                                opacity: enabled ? 1 : 0.4
-                                checked: root.paused
-                                onClicked: {
-                                    root.play("switch.wav")
-                                    root.send([root.paused ? "resume" : "pause"], false)
+                                columns: 2
+                                spacing: 6
+
+                                SwitchRow {
+                                    width: (switchGrid.width - 6) / 2
+                                    pal: root.pal
+                                    label: "Pause"
+                                    enabled: root.interval > 0
+                                    opacity: enabled ? 1 : 0.4
+                                    checked: root.paused
+                                    onClicked: {
+                                        root.play("switch.wav")
+                                        root.send([root.paused ? "resume" : "pause"], false)
+                                    }
                                 }
-                            }
-                            SwitchRow {
-                                width: parent.width
-                                pal: root.pal
-                                label: "Random order"
-                                checked: root.randomOrder
-                                onClicked: {
-                                    root.play("switch.wav")
-                                    root.setConfig("random", !root.randomOrder)
+                                SwitchRow {
+                                    width: (switchGrid.width - 6) / 2
+                                    pal: root.pal
+                                    label: "Random order"
+                                    checked: root.randomOrder
+                                    onClicked: {
+                                        root.play("switch.wav")
+                                        root.setConfig("random", !root.randomOrder)
+                                    }
                                 }
-                            }
-                            SwitchRow {
-                                width: parent.width
-                                pal: root.pal
-                                label: "Only favorites"
-                                checked: root.favoritesOnly
-                                onClicked: {
-                                    root.play("switch.wav")
-                                    root.setConfig("favorites_only", !root.favoritesOnly)
+                                SwitchRow {
+                                    width: (switchGrid.width - 6) / 2
+                                    pal: root.pal
+                                    label: "Only favorites"
+                                    checked: root.favoritesOnly
+                                    onClicked: {
+                                        root.play("switch.wav")
+                                        root.setConfig("favorites_only", !root.favoritesOnly)
+                                    }
                                 }
-                            }
-                            SwitchRow {
-                                width: parent.width
-                                pal: root.pal
-                                label: "Include subfolders"
-                                checked: root.recursive
-                                onClicked: {
-                                    root.play("switch.wav")
-                                    root.setConfig("recursive", !root.recursive)
+                                SwitchRow {
+                                    width: (switchGrid.width - 6) / 2
+                                    pal: root.pal
+                                    label: "Include subfolders"
+                                    checked: root.recursive
+                                    onClicked: {
+                                        root.play("switch.wav")
+                                        root.setConfig("recursive", !root.recursive)
+                                    }
                                 }
                             }
                         }
@@ -943,6 +1012,13 @@ Item {
                         clip: true
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
+                        remove: Transition {
+                            NumberAnimation { property: "opacity"; to: 0; duration: 180 }
+                            NumberAnimation { property: "x"; to: 40; duration: 180 }
+                        }
+                        displaced: Transition {
+                            NumberAnimation { properties: "x,y"; duration: 220; easing.type: Easing.OutCubic }
+                        }
                         // удаление одной записи не пересоздаёт остальные и не сбрасывает прокрутку
                         model: ScriptModel {
                             values: root.tab === 2 ? root.favorites : (list.bans ? root.banned : [])
@@ -956,7 +1032,10 @@ Item {
                             width: list.width
                             height: 44
                             radius: 10
-                            color: Qt.rgba(1, 1, 1, 0.05)
+                            color: Qt.rgba(1, 1, 1, entryHover.hovered ? 0.11 : 0.05)
+                            Behavior on color { ColorAnimation { duration: 140 } }
+
+                            HoverHandler { id: entryHover }
 
                             ClippingRectangle {
                                 id: mini
@@ -1021,12 +1100,72 @@ Item {
                         visible: list.visible && list.count === 0
                         text: list.bans
                               ? "Nothing banned. Ban hides a wallpaper from Next and Shuffle."
-                              : "No favorites yet. Use “Add favorite” under the preview."
+                              : "No favorites yet. Use “Add favorite” on the preview."
                         wrapMode: Text.WordWrap
                         horizontalAlignment: Text.AlignHCenter
                         color: root.textSecondaryColor
                         font.pixelSize: 11
                     }
+                }
+        }
+
+        // ----- Заголовок поверх превью, не гаснет вместе с ним -----
+        Item {
+            id: header
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 12
+            height: 32
+
+            Column {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+
+                Text {
+                    text: "Iriswall"
+                    color: "#FFFFFF"
+                    font.pixelSize: 15
+                    font.weight: Font.Bold
+                }
+                Text {
+                    text: root.daemonRunning ? "Daemon running" : "Daemon stopped"
+                    color: "#B3FFFFFF"
+                    font.pixelSize: 10
+                }
+            }
+
+            // Переключатель
+            Rectangle {
+                id: toggle
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 44
+                height: 24
+                radius: 12
+                color: root.daemonRunning ? root.accentColor : Qt.rgba(1, 1, 1, 0.14)
+                opacity: root.busy ? 0.6 : 1
+                Behavior on color   { ColorAnimation { duration: 220; easing.type: Easing.OutQuad } }
+                Behavior on opacity { NumberAnimation { duration: 160 } }
+
+                Rectangle {
+                    width: toggleMouse.pressed ? 23 : 18
+                    height: 18
+                    radius: 9
+                    Behavior on width { NumberAnimation { duration: 120 } }
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: root.daemonRunning ? parent.width - width - 3 : 3
+                    color: root.daemonRunning ? "#000000" : "#FFFFFF"
+                    Behavior on x     { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
+                    Behavior on color { ColorAnimation { duration: 200 } }
+                }
+
+                MouseArea {
+                    id: toggleMouse
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.setDaemon(!root.daemonRunning)
                 }
             }
         }
