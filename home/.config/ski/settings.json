@@ -51,7 +51,7 @@
   "search_scope": "ThisFolder",
   "session_active": 0,
   "session_tabs": [
-    "/home/graff/.config/quickshell/bar"
+    "/home/graff"
   ],
   "show_all_partitions": true,
   "show_extensions": true,
@@ -69,7 +69,7 @@
   "swipe_navigation": false,
   "templates_dir": null,
   "terminal": "ghostty",
-  "theme": "custom:year",
+  "theme": "custom:indigo",
   "type_ahead": true,
   "type_to_filter": false,
   "view_mode": "List",

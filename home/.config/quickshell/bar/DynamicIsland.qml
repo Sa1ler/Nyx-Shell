@@ -4,6 +4,7 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Services.Mpris
 
 import "widgets"
 
@@ -38,6 +39,20 @@ PanelWindow {
     readonly property int modeBluetooth: 8
     readonly property int modePower: 9
     readonly property int modeSettings: 10
+    readonly property int modePlayer: 11
+
+    readonly property bool musicPlaying: Mpris.players.values.some(p => p.isPlaying)
+    property bool playerDragging: false
+
+    // Плеер сам закрывается, если увести мышь
+    Timer {
+        id: playerCloseTimer
+        interval: 2500
+        onTriggered: {
+            if (root.playerDragging) restart()
+            else root.closeMode(root.modePlayer)
+        }
+    }
 
     property int currentMode: modeNone
     readonly property bool anyModeActive: currentMode !== modeNone
@@ -56,7 +71,8 @@ PanelWindow {
         [400, 420],                    // wifi
         [400, 420],                    // bluetooth
         [460, 200],                    // power
-        [640, 420]                     // settings
+        [640, 420],                    // settings
+        [440, 196]                     // player
     ]
 
     readonly property int targetWidth: sizes[currentMode][0]
@@ -112,10 +128,19 @@ PanelWindow {
     Behavior on animEar    { NumberAnimation { duration: 420 * root.animSpeed; easing.type: Easing.OutCubic } }
     Behavior on hoverProgress { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
 
+    // ===== Пульсация под музыку (логика в widgets/MusicVisualizer.qml) =====
+    // Только в свёрнутом режиме; при наведении слабее, чтобы по иконкам было легко попасть
+    property real musicMix: currentMode !== modeNone ? 0 : (isHovered ? 0.25 : 1)
+    Behavior on musicMix { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+    readonly property real musicW: visualizer.expandW * musicMix
+    readonly property real musicH: visualizer.expandH * musicMix
+    readonly property real musicGlow: visualizer.glow * musicMix
+
     // Вспышка рамки акцентным цветом при раскрытии
     property real flash: 0
     readonly property color accentColor: theme && theme.colors ? theme.colors.accent : "#5B9BFF"
     onCurrentModeChanged: {
+        playerCloseTimer.stop()
         if (currentMode !== modeNone) {
             gcTimer.stop()
             if (!autoHideMode) panelUsed = true
@@ -159,7 +184,8 @@ PanelWindow {
         wifi: modeWifi,
         bluetooth: modeBluetooth,
         power: modePower,
-        settings: modeSettings
+        settings: modeSettings,
+        player: modePlayer
     })
 
     // hasOwnProperty вместо `in`: имена вроде "toString" из IPC не должны проходить
@@ -185,6 +211,10 @@ PanelWindow {
     }
 
     onIsHoveredChanged: {
+        if (currentMode === modePlayer) {
+            if (isHovered) playerCloseTimer.stop()
+            else playerCloseTimer.restart()
+        }
         if (!autoHideMode) return
         if (isHovered) autoHideTimer.stop()
         else autoHideTimer.restart()
@@ -325,11 +355,20 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.alignWhenCentered: false   // без округления до целых пикселей
 
-        width: root.animatedWidth + root.hoverW + root.animEar * 2
-        height: root.animatedHeight + root.hoverH
+        width: root.animatedWidth + root.hoverW + root.musicW + root.animEar * 2
+        height: root.animatedHeight + root.hoverH + root.musicH
 
         HoverHandler {
             onHoveredChanged: root.isHovered = hovered
+        }
+
+        // Свечение, волна и кольца: объявлены до формы, поэтому лежат позади неё
+        MusicAura {
+            anchors.fill: parent
+            source: visualizer
+            earSize: root.animEar
+            cornerRadius: root.animRadius
+            opacity: root.musicMix
         }
 
         // ===== ФОРМА ВЫРЕЗА =====
@@ -348,8 +387,9 @@ PanelWindow {
 
                 fillColor: "#000000"
                 strokeColor: Qt.tint(root.borderColor,
-                    Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, root.flash))
-                strokeWidth: 1 + root.flash * 0.8
+                    Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b,
+                            Math.max(root.flash, root.musicGlow)))
+                strokeWidth: 1 + Math.max(root.flash, root.musicGlow) * 0.8
 
                 startX: 0
                 startY: 0
@@ -383,13 +423,26 @@ PanelWindow {
             }
         }
 
+        // Полоски спектра идут за нижним краем формы и лежат позади контента
+        MusicVisualizer {
+            id: visualizer
+            x: root.animEar
+            width: parent.width - root.animEar * 2
+            height: parent.height
+            color: root.accentColor
+            sideMargin: root.animRadius
+            opacity: root.musicMix
+        }
+
         // ===== КОНТЕНТ =====
         Item {
             id: contentItem
-            x: root.animEar
+            // Музыка растягивает только форму: содержимое стоит на месте и не дрожит
+            x: root.animEar + root.musicW / 2
             width: root.animatedWidth + root.hoverW
             height: root.animatedHeight + root.hoverH
             clip: true
+
 
             // Базовое содержимое: лёгкое, всегда загружено
             Reveal {
@@ -398,6 +451,18 @@ PanelWindow {
                 shown: root.currentMode === root.modeNone
                 blurry: false
                 delay: 200
+
+                // Клик по свободному месту острова открывает плеер (только когда играет музыка).
+                // Объявлен до Row, поэтому иконки и воркспейсы получают свои клики
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: root.musicPlaying && root.currentMode === root.modeNone
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: {
+                        if (root.soundManager) root.soundManager.play("click.wav")
+                        root.setMode(root.modePlayer)
+                    }
+                }
 
                 Row {
                     anchors.centerIn: parent
@@ -548,6 +613,23 @@ PanelWindow {
                     active: root.currentMode === root.modePower
                     enabled: active
                     onClose: root.currentMode = root.modeNone
+                }
+            }
+
+            FadeLoader {
+                speed: root.animSpeed
+                box: root.sizes[root.modePlayer]
+                inset: 12
+                shown: root.currentMode === root.modePlayer
+                sourceComponent: PlayerPopup {
+                    anchors.fill: parent
+                    theme: root.theme
+                    soundManager: root.soundManager
+                    active: root.currentMode === root.modePlayer
+                    enabled: active
+                    beat: visualizer.glow
+                    spectrum: visualizer.values
+                    onDraggingChanged: root.playerDragging = dragging
                 }
             }
 
