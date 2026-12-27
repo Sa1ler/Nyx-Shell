@@ -1,17 +1,17 @@
 {
   "theme": {
-    "current": "indigo"
+    "current": "golden"
   },
   "launcher": {
     "maxResults": 20,
     "searchDebounce": 100,
     "showIcons": true,
     "usageRanks": {
-      "Firefox": 102,
+      "Firefox": 108,
       "Files": 8,
       "Terminal": 23,
       "Telegram": 27,
-      "Happ": 83,
+      "Happ": 95,
       "Bluetooth Manager": 1,
       "btop++": 3,
       "Ski": 4,
@@ -25,12 +25,13 @@
       "LibreOffice Base": 1,
       "LibreOffice Writer": 3,
       "Сведения о Xfce": 2,
-      "Chromium": 19,
+      "Chromium": 24,
       "Ghostty": 2,
       "kitty": 1,
       "Расширенная конфигурация сети": 4,
       "Axiom": 3,
-      "Neovim": 1
+      "Neovim": 1,
+      "Slovo": 1
     }
   },
   "settings": {

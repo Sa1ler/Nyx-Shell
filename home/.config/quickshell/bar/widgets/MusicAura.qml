@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Shapes
-import QtQuick.Effects
 
 // Эффекты вокруг острова: жидкая светящаяся волна и ударные кольца.
 // Данные берёт из MusicVisualizer.
@@ -12,7 +11,7 @@ Item {
     property real cornerRadius: 14
     property real waveDepth: 24      // максимальная высота волны, px
 
-    visible: source !== null && source.presence > 0
+    visible: source !== null
 
     // Гладкий контур волны по спектру, к краям сходит на нет
     function wavePath(values, w) {
@@ -31,6 +30,7 @@ Item {
 
     component Wave: Shape {
         id: wave
+        preferredRendererType: Shape.CurveRenderer
         property string path: ""
         ShapePath {
             strokeWidth: -1
@@ -53,25 +53,17 @@ Item {
 
         readonly property string path: root.source ? root.wavePath(root.source.values, width) : ""
 
-        // мягкий ореол
+        // Ореол без размытия и offscreen-слоёв: та же волна, вытянутая вниз
         Wave {
             anchors.fill: parent
             path: waveBox.path
-            layer.enabled: root.visible
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blurMax: 24
-                blur: 1
-                brightness: 0.15
-            }
+            opacity: 0.2
+            transform: Scale { yScale: 1.3 }
         }
-        // чёткое «ядро»
         Wave {
             anchors.fill: parent
             path: waveBox.path
-            opacity: 0.45
-            layer.enabled: root.visible
-            layer.samples: 4
+            opacity: 0.55
         }
     }
 

@@ -43,6 +43,7 @@ PanelWindow {
 
     readonly property bool musicPlaying: Mpris.players.values.some(p => p.isPlaying)
     property bool playerDragging: false
+    readonly property var artCache: ({})   // найденные обложки, чтобы не искать повторно
 
     // Плеер сам закрывается, если увести мышь
     Timer {
@@ -363,12 +364,15 @@ PanelWindow {
         }
 
         // Свечение, волна и кольца: объявлены до формы, поэтому лежат позади неё
-        MusicAura {
+        Loader {
             anchors.fill: parent
-            source: visualizer
-            earSize: root.animEar
-            cornerRadius: root.animRadius
-            opacity: root.musicMix
+            active: visualizer.presence > 0 && root.musicMix > 0
+            sourceComponent: MusicAura {
+                source: visualizer
+                earSize: root.animEar
+                cornerRadius: root.animRadius
+                opacity: root.musicMix
+            }
         }
 
         // ===== ФОРМА ВЫРЕЗА =====
@@ -426,6 +430,7 @@ PanelWindow {
         // Полоски спектра идут за нижним краем формы и лежат позади контента
         MusicVisualizer {
             id: visualizer
+            wanted: root.currentMode === root.modeNone || root.currentMode === root.modePlayer || root.autoHideMode
             x: root.animEar
             width: parent.width - root.animEar * 2
             height: parent.height
@@ -629,6 +634,7 @@ PanelWindow {
                     enabled: active
                     beat: visualizer.glow
                     spectrum: visualizer.values
+                    artCache: root.artCache
                     onDraggingChanged: root.playerDragging = dragging
                 }
             }

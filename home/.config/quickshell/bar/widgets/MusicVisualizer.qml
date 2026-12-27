@@ -13,9 +13,10 @@ Item {
 
     // ===== Настройки =====
     property bool enabledVisualizer: true
+    property bool wanted: true            // остров выключает, когда эффекты не видны
     property bool requireMpris: true      // false = реагировать на любой звук в системе
     readonly property int barCount: 24
-    property real bassSensitivity: 0.9    // 1.3 = отзывчивее, 0.8 = спокойнее
+    property real bassSensitivity: 1.0    // 1.3 = отзывчивее, 0.8 = спокойнее
     property real widthByLevel: 6         // px расширения от общей громкости
     property real widthByBass: 22         // px, пока звучит бас
     property real widthByBeat: 18         // px толчка на удар
@@ -39,7 +40,7 @@ Item {
     readonly property real glow: Math.min(1, flash * 0.8 + level * 0.4) * presence
 
     // ===== Состояние =====
-    readonly property bool playing: enabledVisualizer
+    readonly property bool playing: enabledVisualizer && wanted
         && (!requireMpris || Mpris.players.values.some(p => p.isPlaying))
 
     // Плавное включение/выключение, чтобы на паузе остров не дёргался
@@ -119,9 +120,16 @@ Item {
 
     // Движение считается на каждом кадре монитора, а не по приходу данных cava,
     // поэтому оно ровное и на 60, и на 144 Гц
+    // Не чаще ~60 раз в секунду даже на 144-герцовом мониторе
     FrameAnimation {
+        property real acc: 0
         running: root.presence > 0
-        onTriggered: root.step(Math.min(2, frameTime * 60))
+        onTriggered: {
+            acc += frameTime
+            if (acc < 0.0155) return
+            root.step(Math.min(2, acc * 60))
+            acc = 0
+        }
     }
 
     // k = длительность кадра в долях от 1/60 с
@@ -150,14 +158,15 @@ Item {
         command: ["sh", "-c",
             'cfg="${XDG_RUNTIME_DIR:-/tmp}/nyx-cava.conf"\n' +
             'printf "%s\\n" ' +
-            '"[general]" "framerate=60" "bars=' + root.barCount + '" "autosens=1" ' +
+            '"[general]" "framerate=45" "bars=' + root.barCount + '" "autosens=1" ' +
             '"lower_cutoff_freq=30" "higher_cutoff_freq=12000" ' +
             '"[input]" "method=pipewire" "source=auto" ' +
             '"[output]" "method=raw" "raw_target=/dev/stdout" "data_format=ascii" ' +
             '"ascii_max_range=1000" "bar_delimiter=59" "frame_delimiter=10" ' +
             '"channels=mono" "mono_option=average" ' +
             '"[smoothing]" "noise_reduction=20" > "$cfg"\n' +
-            'exec cava -p "$cfg"'
+            // большой буфер захвата, чтобы cava не заставляла PipeWire работать с мелким
+            'exec env PIPEWIRE_LATENCY=2048/48000 cava -p "$cfg"'
         ]
         stdout: SplitParser {
             onRead: data => root.processFrame(data)
@@ -169,31 +178,37 @@ Item {
     }
 
     // ===== Полоски спектра у нижнего края =====
-    Row {
-        id: spectrum
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 1
-        anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 3
-        opacity: 0.65 * root.presence
-        visible: root.presence > 0
-
-        readonly property real barWidth: Math.max(1,
-            (root.width - root.sideMargin * 2 - spacing * (root.barCount - 1)) / root.barCount)
-
-        Repeater {
-            model: root.barCount
-            Rectangle {
-                required property int index
+    // Без музыки полосок не существует вовсе
+    Loader {
+        anchors.fill: parent
+        active: root.presence > 0
+        sourceComponent: Item {
+            Row {
+                id: spectrum
                 anchors.bottom: parent.bottom
-                width: spectrum.barWidth
-                height: 1 + (root.values[index] || 0) * root.maxBarHeight
-                radius: Math.min(width, height) / 2
-                // перелив от центра к краям
-                color: {
-                    var t = Math.abs(index / (root.barCount - 1) - 0.5) * 2
-                    var a = root.color, b = root.color2
-                    return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
+                anchors.bottomMargin: 1
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 3
+                opacity: 0.65 * root.presence
+
+                readonly property real barWidth: Math.max(1,
+                    (root.width - root.sideMargin * 2 - spacing * (root.barCount - 1)) / root.barCount)
+
+                Repeater {
+                    model: root.barCount
+                    Rectangle {
+                        required property int index
+                        anchors.bottom: parent.bottom
+                        width: spectrum.barWidth
+                        height: 1 + (root.values[index] || 0) * root.maxBarHeight
+                        radius: Math.min(width, height) / 2
+                        // перелив от центра к краям
+                        color: {
+                            var t = Math.abs(index / (root.barCount - 1) - 0.5) * 2
+                            var a = root.color, b = root.color2
+                            return Qt.rgba(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1)
+                        }
+                    }
                 }
             }
         }

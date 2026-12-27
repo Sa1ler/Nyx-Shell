@@ -32,6 +32,7 @@ polkit-kde-agent
 qt5-tools
 qt6-virtualkeyboard
 rsync
+rustup
 sddm
 shellcheck
 sof-firmware

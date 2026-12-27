@@ -19,6 +19,7 @@ Item {
     property color accent: artColor.a > 0 ? artColor : themeAccent
     Behavior on accent { ColorAnimation { duration: 600 } }
     property var spectrum: []
+    property var artCache: ({})
     readonly property color textColor: "#F2F2F2"     // фон острова всегда чёрный
     readonly property color dimColor: "#8C8C8C"
 
@@ -28,10 +29,7 @@ Item {
     readonly property var player: Mpris.players.values.includes(lastPlaying)
         ? lastPlaying : (Mpris.players.values[0] ?? null)
     onPlayingNowChanged: if (playingNow && !(lastPlaying && lastPlaying.isPlaying)) lastPlaying = playingNow
-    Component.onCompleted: {
-        lastPlaying = playingNow
-        console.log("Player:", player ? player.identity : "-", "| обложка:", artUrl || "(пусто)")
-    }
+    Component.onCompleted: lastPlaying = playingNow
 
     readonly property real length: player && player.lengthSupported ? player.length : 0
     readonly property bool canSeek: length > 0 && player.canSeek && player.positionSupported
@@ -47,7 +45,6 @@ Item {
         var m = page.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/)|youtu\.be\/)([\w-]{11})/)
         return m ? "https://i.ytimg.com/vi/" + m[1] + "/mqdefault.jpg" : foundArt
     }
-    onArtUrlChanged: console.log("Player:", player ? player.identity : "-", "| обложка:", artUrl || "(пусто)")
 
     // ===== Поиск обложки по названию, если плеер её не передал =====
     property string foundArt: ""
@@ -81,6 +78,7 @@ Item {
     function findArt() {
         var key = trackKey
         if (key === "") return
+        if (artCache[key]) { foundArt = artCache[key]; return }
         var q = encodeURIComponent(player.trackArtist + " " + player.trackTitle)
 
         // Сначала Яндекс Музыка, если там пусто, то каталог iTunes
@@ -89,14 +87,13 @@ Item {
             var list = data?.result?.tracks?.results ?? []
             var hit = list.find(r => r.coverUri && r.artists?.some(a => root.same(r.title, a.name)))
             if (hit) {
-                root.foundArt = "https://" + hit.coverUri.replace("%%", "400x400")
+                root.foundArt = root.artCache[key] = "https://" + hit.coverUri.replace("%%", "400x400")
                 return
             }
             root.getJson("https://itunes.apple.com/search?entity=song&limit=5&term=" + q, res => {
                 if (key !== root.trackKey) return
                 var r = (res?.results ?? []).find(x => root.same(x.trackName, x.artistName))
-                if (r) root.foundArt = r.artworkUrl100.replace("100x100", "600x600")
-                else console.log("Обложка не найдена:", key)
+                if (r) root.foundArt = root.artCache[key] = r.artworkUrl100.replace("100x100", "600x600")
             })
         })
     }
@@ -111,7 +108,10 @@ Item {
     }
 
     // MPRIS сам не сообщает о ходе позиции: опрашиваем, пока попап открыт
-    FrameAnimation {
+    Timer {
+        interval: 500
+        repeat: true
+        triggeredOnStart: true
         running: root.active && root.player !== null && root.player.isPlaying
         onTriggered: root.player.positionChanged()
     }
@@ -409,9 +409,11 @@ Item {
             Behavior on amp { NumberAnimation { duration: 200 } }
             readonly property real head: width * root.fraction
 
-            FrameAnimation {
+            Timer {      // волне хватает 30 кадров в секунду
+                interval: 33
+                repeat: true
                 running: root.active && root.player !== null && root.player.isPlaying
-                onTriggered: seek.phase = (seek.phase + frameTime * 6) % (Math.PI * 2)
+                onTriggered: seek.phase = (seek.phase + 0.2) % (Math.PI * 2)
             }
             function wave() {
                 var d = "M 0 11"
