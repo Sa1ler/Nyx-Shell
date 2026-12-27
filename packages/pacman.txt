@@ -12,7 +12,6 @@ firefox
 fzf
 ghostty
 github-cli
-gjs
 grub
 htop
 hyprland

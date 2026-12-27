@@ -1,0 +1,34 @@
+//@ pragma Env QS_NO_RELOAD_POPUP=1
+//@ pragma DropExpensiveFonts
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+ShellRoot {
+    SettingsManager { id: settingsMgr }
+
+    ThemeManager {
+        id: themeManager
+        settingsManager: settingsMgr
+    }
+
+    SoundManager {
+        id: soundManager
+        settingsManager: settingsMgr
+    }
+
+    Panel {
+        id: panel
+        theme: themeManager.theme
+        soundManager: soundManager
+    }
+
+    // qs -c widgets ipc call widgets toggle
+    IpcHandler {
+        target: "widgets"
+
+        function toggle(): void { panel.toggle() }
+        function open(): void   { panel.opened = true }
+        function close(): void  { panel.opened = false }
+    }
+}

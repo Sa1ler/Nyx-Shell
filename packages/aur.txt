@@ -1,3 +1,4 @@
+claude-desktop-extra
 happ-desktop-bin
 quickshell-git
 teams-for-linux-bin

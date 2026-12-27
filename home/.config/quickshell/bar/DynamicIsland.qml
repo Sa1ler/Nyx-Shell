@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Shapes
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
@@ -135,7 +134,6 @@ PanelWindow {
     Behavior on musicMix { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
     readonly property real musicW: visualizer.expandW * musicMix
     readonly property real musicH: visualizer.expandH * musicMix
-    readonly property real musicGlow: visualizer.glow * musicMix
 
     // Вспышка рамки акцентным цветом при раскрытии
     property real flash: 0
@@ -356,94 +354,54 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.alignWhenCentered: false   // без округления до целых пикселей
 
-        width: root.animatedWidth + root.hoverW + root.musicW + root.animEar * 2
-        height: root.animatedHeight + root.hoverH + root.musicH
+        // Музыка сюда не входит: она меняет только нарисованную форму (IslandSurface).
+        // Так на каждый бит не пересчитываются раскладка и область ввода окна
+        width: root.animatedWidth + root.hoverW + root.animEar * 2
+        height: root.animatedHeight + root.hoverH
 
         HoverHandler {
             onHoveredChanged: root.isHovered = hovered
         }
 
-        // Свечение, волна и кольца: объявлены до формы, поэтому лежат позади неё
-        Loader {
-            anchors.fill: parent
-            active: visualizer.presence > 0 && root.musicMix > 0
-            sourceComponent: MusicAura {
-                source: visualizer
-                earSize: root.animEar
-                cornerRadius: root.animRadius
-                opacity: root.musicMix
-            }
-        }
-
-        // ===== ФОРМА ВЫРЕЗА =====
-        Shape {
-            anchors.fill: parent
-            antialiasing: true
-            preferredRendererType: Shape.CurveRenderer
-
-            ShapePath {
-                id: notchPath
-
-                readonly property real w: notchContainer.width
-                readonly property real h: notchContainer.height
-                readonly property real e: root.animEar
-                readonly property real r: Math.max(0, Math.min(root.animRadius, h - e, (w - 2 * e) / 2))
-
-                fillColor: "#000000"
-                strokeColor: Qt.tint(root.borderColor,
-                    Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b,
-                            Math.max(root.flash, root.musicGlow)))
-                strokeWidth: 1 + Math.max(root.flash, root.musicGlow) * 0.8
-
-                startX: 0
-                startY: 0
-
-                PathArc {
-                    x: notchPath.e; y: notchPath.e
-                    radiusX: notchPath.e; radiusY: notchPath.e
-                    direction: PathArc.Clockwise
-                }
-                PathLine { x: notchPath.e; y: notchPath.h - notchPath.r }
-                PathArc {
-                    x: notchPath.e + notchPath.r; y: notchPath.h
-                    radiusX: notchPath.r; radiusY: notchPath.r
-                    direction: PathArc.Counterclockwise
-                }
-                PathLine { x: notchPath.w - notchPath.e - notchPath.r; y: notchPath.h }
-                PathArc {
-                    x: notchPath.w - notchPath.e; y: notchPath.h - notchPath.r
-                    radiusX: notchPath.r; radiusY: notchPath.r
-                    direction: PathArc.Counterclockwise
-                }
-                PathLine { x: notchPath.w - notchPath.e; y: notchPath.e }
-                PathArc {
-                    x: notchPath.w; y: 0
-                    radiusX: notchPath.e; radiusY: notchPath.e
-                    direction: PathArc.Clockwise
-                }
-                PathLine { x: notchPath.w; y: -4 }
-                PathLine { x: 0; y: -4 }
-                PathLine { x: 0; y: 0 }
-            }
-        }
-
-        // Полоски спектра идут за нижним краем формы и лежат позади контента
         MusicVisualizer {
             id: visualizer
             wanted: root.currentMode === root.modeNone || root.currentMode === root.modePlayer || root.autoHideMode
-            x: root.animEar
-            width: parent.width - root.animEar * 2
-            height: parent.height
-            color: root.accentColor
-            sideMargin: root.animRadius
-            opacity: root.musicMix
+            publishValues: root.currentMode === root.modePlayer
+        }
+
+        // Вырез, рамка, свечение, волна, кольца и спектр. Лежит позади контента,
+        // с полями по бокам и снизу под эффекты
+        IslandSurface {
+            readonly property int pad: 32
+            x: -pad - root.musicW / 2
+            width: notchContainer.width + root.musicW + pad * 2
+            height: notchContainer.height + root.musicH + pad
+
+            shapeWidth: notchContainer.width + root.musicW
+            shapeHeight: notchContainer.height + root.musicH
+            ear: root.animEar
+            radius: root.animRadius
+
+            flash: root.flash
+            glow: visualizer.glow
+            amount: root.musicMix * visualizer.presence
+            accent: root.accentColor
+            // второй цвет переливов: сдвиг по тону от акцента
+            accent2: Qt.hsla((Math.max(0, root.accentColor.hslHue) + 0.16) % 1,
+                             Math.max(0.7, root.accentColor.hslSaturation), 0.65, 1)
+            borderColor: root.borderColor
+
+            bandsA: visualizer.bandsA
+            bandsB: visualizer.bandsB
+            bandsC: visualizer.bandsC
+            ring: visualizer.ring
+            phase: visualizer.phase
         }
 
         // ===== КОНТЕНТ =====
         Item {
             id: contentItem
-            // Музыка растягивает только форму: содержимое стоит на месте и не дрожит
-            x: root.animEar + root.musicW / 2
+            x: root.animEar
             width: root.animatedWidth + root.hoverW
             height: root.animatedHeight + root.hoverH
             clip: true
