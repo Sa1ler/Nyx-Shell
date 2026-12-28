@@ -2,9 +2,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
-// Управление виджетами: хранение раскладки, окна на рабочем столе,
-// режим расстановки и сама панель
+// Хранилище раскладки, каталог и окна виджетов.
+// Редактор: Editor.qml, меню: Dock.qml, часы: clocks/
 Scope {
     id: root
 
@@ -12,20 +13,148 @@ Scope {
     property var soundManager: null
 
     property bool opened: false
-    property bool arranging: false
+    property bool mounted: false       // редактор живёт до конца анимации закрытия
+    property bool lifted: false        // виджеты сейчас рисует редактор, а не их окна
+    property bool hiddenAll: false
     property string selectedId: ""
-    onOpenedChanged: if (!opened) arranging = false
+    property string draggingId: ""
+    property var ghost: null           // куда виджет встанет после отпускания
+    property string dockScreen: ""
+    property int gridSize: 20          // 0 — без сетки
 
-    readonly property int grid: 10
+    onOpenedChanged: {
+        if (opened) {
+            unmountTimer.stop()
+            dockScreen = screenFor(focusedName()).name
+            mounted = true
+            liftTimer.restart()
+        } else {
+            liftTimer.stop()
+            lifted = false
+            draggingId = ""
+            ghost = null
+            unmountTimer.restart()
+        }
+        play(opened ? "in.wav" : "out.wav")
+    }
+    onGridSizeChanged: saveTimer.restart()
+    Timer { id: liftTimer; interval: 90; onTriggered: root.lifted = true }
+    Timer { id: unmountTimer; interval: 340; onTriggered: root.mounted = false }
 
     // ===== Каталог =====
-    // Новый виджет = одна запись здесь. source: путь к QML ("widgets/Clock.qml").
-    // Виджет получает свойства theme и config (config.options — его настройки).
-    // options: { key, label, type: "bool" | "number" | "choice", def, min, max, step, values }
+    // Категория -> виды. Новый вид часов — ещё одна запись в variants
     readonly property var catalog: [
-        { type: "blank", title: "Пустой блок", source: "", w: 240, h: 140, options: [] }
+        { type: "clock", title: "Часы", variants: [
+            { id: "digital", title: "Цифры", source: "clocks/DigitalClock.qml", w: 360, h: 180, bg: 0, options: [
+                { key: "format", label: "Формат", type: "choice", def: "24 ч", values: ["24 ч", "12 ч"] },
+                { key: "layout", label: "Расположение", type: "choice", def: "В строку", values: ["В строку", "Столбиком"] },
+                { key: "font", label: "Шрифт", type: "choice", def: "Гротеск", values: ["Гротеск", "Антиква", "Моно"] },
+                { key: "weight", label: "Толщина", type: "number", def: 600, min: 100, max: 900, step: 100 },
+                { key: "size", label: "Размер", type: "number", def: 80, min: 40, max: 100, step: 5 },
+                { key: "tall", label: "Высота", type: "number", def: 100, min: 80, max: 180, step: 5 },
+                { key: "seconds", label: "Секунды", type: "bool", def: false },
+                { key: "date", label: "Дата", type: "bool", def: true },
+                { key: "tint", label: "Цветные минуты", type: "bool", def: true }
+            ] },
+            { id: "dome", title: "Material", source: "clocks/DomeClock.qml", w: 260, h: 260, bg: 0, options: [
+                { key: "shape", label: "Форма", type: "choice", def: "Печенье", values: ["Печенье", "Цветок", "Круг", "Квадрат"] },
+                { key: "tone", label: "Тон", type: "choice", def: "Тональный", values: ["Тональный", "Яркий", "Тёмный"] },
+                { key: "marks", label: "Разметка", type: "choice", def: "Цифры", values: ["Цифры", "Точки", "Нет"] },
+                { key: "sec", label: "Секунды", type: "choice", def: "Точка", values: ["Точка", "Стрелка", "Нет"] },
+                { key: "date", label: "Дата", type: "bool", def: true },
+                { key: "digits", label: "Время цифрами", type: "bool", def: false },
+                { key: "spin", label: "Вращение формы", type: "bool", def: false },
+            ] }
+        ] },
+        { type: "photo", title: "Фото", variants: [
+            { id: "photo", title: "Фото", source: "PhotoView.qml", w: 260, h: 260, bg: 0, options: [
+                { key: "path", label: "Выбрать фото", type: "file", def: "" },
+                { key: "shape", label: "Форма", type: "choice", def: "Прямоугольник", values: ["Прямоугольник", "Круг", "Печенье", "Цветок", "Сердце", "Соты", "Арка", "Полароид"] },
+                { key: "filter", label: "Фильтр", type: "choice", def: "Нет", values: ["Нет", "Ч/Б", "Сепия", "В тон"] },
+                { key: "zoom", label: "Приближение", type: "number", def: 100, min: 100, max: 300, step: 5 },
+                { key: "posX", label: "Сдвиг по горизонтали", type: "number", def: 0, min: -50, max: 50, step: 1 },
+                { key: "posY", label: "Сдвиг по вертикали", type: "number", def: 0, min: -50, max: 50, step: 1 },
+                { key: "border", label: "Толщина рамки", type: "number", def: 0, min: 0, max: 24, step: 1 },
+                { key: "frameColor", label: "Цвет рамки", type: "choice", def: "Белая", values: ["Белая", "Акцент", "Тёмная"] },
+                { key: "tilt", label: "Наклон", type: "number", def: 0, min: -15, max: 15, step: 1 },
+                { key: "shadow", label: "Тень", type: "bool", def: true }
+            ] }
+        ] },
+        { type: "music", title: "Музыка", variants: [
+            { id: "bars", title: "Полоски", source: "VisualizerView.qml", w: 420, h: 160, bg: 0, options: [
+                { key: "dir", label: "Направление", type: "choice", def: "Вверх", values: ["Вверх", "Вниз", "Влево", "Вправо", "Центр ↕", "Центр ↔"] },
+                { key: "color", label: "Цвет", type: "choice", def: "Акцент", values: ["Акцент", "Белый", "Градиент"] },
+                { key: "gain", label: "Чувствительность", type: "number", def: 100, min: 30, max: 200, step: 5 },
+                { key: "count", label: "Количество", type: "number", def: 40, min: 8, max: 96, step: 2 },
+                { key: "gap", label: "Промежуток", type: "number", def: 35, min: 0, max: 80, step: 5 },
+                { key: "round", label: "Скруглённые", type: "bool", def: true },
+                { key: "mirror", label: "Симметрия", type: "bool", def: false },
+                { key: "reverse", label: "Обратный порядок", type: "bool", def: false }
+            ] },
+            { id: "wave", title: "Волна", source: "VisualizerView.qml", w: 420, h: 160, bg: 0, options: [
+                { key: "dir", label: "Направление", type: "choice", def: "Вверх", values: ["Вверх", "Вниз", "Влево", "Вправо", "Центр ↕", "Центр ↔"] },
+                { key: "color", label: "Цвет", type: "choice", def: "Акцент", values: ["Акцент", "Белый", "Градиент"] },
+                { key: "gain", label: "Чувствительность", type: "number", def: 100, min: 30, max: 200, step: 5 },
+                { key: "count", label: "Детализация", type: "number", def: 32, min: 8, max: 96, step: 2 },
+                { key: "fill", label: "Заливка", type: "number", def: 70, min: 0, max: 100, step: 5 },
+                { key: "line", label: "Толщина линии", type: "number", def: 2, min: 0, max: 8, step: 1 },
+                { key: "mirror", label: "Симметрия", type: "bool", def: false },
+                { key: "reverse", label: "Обратный порядок", type: "bool", def: false }
+            ] }
+        ] },
+        { type: "media", title: "Плеер", variants: [
+            { id: "card", title: "Карточка", source: "MediaView.qml", w: 460, h: 180, bg: 0, options: [{ key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
+            { id: "shape", title: "Фигура", source: "MediaView.qml", w: 260, h: 340, bg: 0, options: [{ key: "shape", label: "Форма", type: "choice", def: "Печенье", values: ["Печенье", "Цветок", "Круг", "Квадрат"] }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
+            { id: "disc", title: "Винил", source: "MediaView.qml", w: 300, h: 300, bg: 0, options: [{ key: "speed", label: "Скорость", type: "choice", def: "33", values: ["33", "45", "Медленно"] }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
+            { id: "aura", title: "Аура", source: "MediaView.qml", w: 420, h: 240, bg: 0, options: [{ key: "blur", label: "Размытие", type: "number", def: 80, min: 0, max: 100, step: 5 }, { key: "dim", label: "Затемнение", type: "number", def: 35, min: 0, max: 100, step: 5 }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] }
+        ] },
+        { type: "blank", title: "Блок", variants: [
+            { id: "blank", title: "Блок", source: "", w: 240, h: 140, bg: 0.8, options: [] }
+        ] }
     ]
-    function defFor(type) { return catalog.find(d => d.type === type) || null }
+    function catFor(type) { return catalog.find(c => c.type === type) || null }
+    function defFor(cfg) {
+        const c = cfg ? catFor(cfg.type) : null
+        return c ? (c.variants.find(v => v.id === cfg.variant) || c.variants[0]) : null
+    }
+    function defaults(def) {
+        const o = {}
+        def.options.forEach(x => o[x.key] = x.def)
+        return o
+    }
+
+    // Смена вида: центр остаётся на месте, настройки прежнего вида запоминаются
+    function setVariant(id, variant) {
+        const it = find(id)
+        if (!it || it.variant === variant) return
+        const next = catFor(it.type).variants.find(v => v.id === variant)
+        const saved = Object.assign({}, it.saved)
+        saved[it.variant] = { options: it.options, w: it.w, h: it.h, opacity: it.opacity }
+        const old = saved[variant] || { options: defaults(next), w: next.w, h: next.h, opacity: next.bg }
+        update(id, { variant: variant, options: old.options, opacity: old.opacity, saved: saved })
+        place(id, Math.round(it.x + (it.w - old.w) / 2), Math.round(it.y + (it.h - old.h) / 2), old.w, old.h)
+        click()
+    }
+
+    // Раскладки из прошлой версии, где каждый вид был отдельным типом
+    function migrate(i) {
+        return upgrade(split(i))
+    }
+    // удалённые виды становятся «Цифрами», у «Купола» новые настройки
+    function upgrade(i) {
+        const gone = i.variant === "words" || i.variant === "texture" || i.variant === "stack"
+        if (!gone && !(i.variant === "dome" && i.options?.tone === undefined)) return i
+        const variant = gone ? "digital" : "dome"
+        const def = catalog[0].variants.find(v => v.id === variant)
+        return Object.assign({}, i, { variant: variant, options: defaults(def) },
+                             gone ? { w: def.w, h: def.h } : {})
+    }
+    function split(i) {
+        if (!["digital", "dome", "words", "blank"].includes(i.type) || i.variant) return i
+        const options = Object.assign({}, i.options)
+        if (options.h24 === false) options.format = "12 ч"
+        return Object.assign({}, i, { type: i.type === "blank" ? "blank" : "clock", variant: i.type, options: options })
+    }
 
     // ===== Цвета =====
     function col(key, fallback) {
@@ -37,26 +166,40 @@ Scope {
     readonly property color cAccent: col("accent", "#5B9BFF")
     readonly property color cBorder: col("border", "#2A2A2A")
 
+    // Единая палитра: всё строится из цвета текста, поэтому работает в любой теме
+    readonly property var pal: ({
+        accent: cAccent, text: cText, dim: cDim, bg: cBg,
+        ink: cAccent.hslLightness > 0.55 ? "#0B0B0D" : "#FFFFFF",
+        fill: Qt.alpha(cText, 0.05), hover: Qt.alpha(cText, 0.11), line: Qt.alpha(cText, 0.09)
+    })
+
     // ===== Данные =====
     property var items: []
-    // Меняется только при добавлении и удалении, чтобы окна не пересоздавались
-    property var ids: []
+    property var ids: []               // меняется только при добавлении и удалении
+    readonly property alias idModel: idList
     property bool canSave: true
     readonly property var selected: find(selectedId)
+    ListModel { id: idList }
 
     function find(id) { return items.find(i => i.id === id) || null }
 
     function commit(next, save) {
         items = next
         const n = next.map(i => i.id)
-        if (n.join() !== ids.join()) ids = n
+        if (n.join() !== ids.join()) {
+            ids = n
+            for (let i = idList.count - 1; i >= 0; --i)
+                if (!n.includes(idList.get(i).wid)) idList.remove(i)
+            const have = []
+            for (let j = 0; j < idList.count; ++j) have.push(idList.get(j).wid)
+            n.filter(id => !have.includes(id)).forEach(id => idList.append({ wid: id }))
+        }
         if (save !== false) saveTimer.restart()
     }
 
     function update(id, patch) {
         commit(items.map(i => i.id === id ? Object.assign({}, i, patch) : i))
     }
-
     function setOption(id, key, value) {
         const it = find(id)
         if (!it) return
@@ -65,73 +208,191 @@ Scope {
         update(id, { options: o })
     }
 
+    property string pickId: ""
+    property string pickKey: ""
+    function pickFile(id, key) {
+        if (picker.running) return
+        pickId = id
+        pickKey = key
+        opened = false
+        picker.running = true
+    }
+    Process {
+        id: picker
+        command: ["sh", "-c", "if command -v zenity >/dev/null; then zenity --file-selection --file-filter='Фото | *.png *.jpg *.jpeg *.webp *.PNG *.JPG *.JPEG'; else kdialog --getopenfilename \"$HOME\" 'image/png image/jpeg image/webp'; fi"]
+        stdout: StdioCollector { id: chosen }
+        onExited: code => {
+            const path = chosen.text.replace(/\n$/, "")
+            if (code === 0 && path) root.setOption(root.pickId, root.pickKey, path)
+            root.opened = true
+            Qt.callLater(() => root.selectedId = root.pickId)
+        }
+    }
+
+    function focusedName() { return Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "" }
     function screenFor(name) {
         return Quickshell.screens.find(s => s.name === name) || Quickshell.screens[0]
     }
 
-    function add(type) {
-        const d = defFor(type)
-        const s = Quickshell.screens[0]
-        if (!d || !s) return
-        const options = {}
-        d.options.forEach(o => options[o.key] = o.def)
-        const shift = (items.length % 8) * 3 * grid
+    // name — категория ("clock") или вид ("dome")
+    function add(name) {
+        const c = catalog.find(x => x.type === name || x.variants.some(v => v.id === name))
+        const s = screenFor(opened ? dockScreen : focusedName())
+        if (!c || !s) return false
+        const d = c.variants.find(v => v.id === name) || c.variants[0]
+        const shift = (items.length % 8) * 30
         const it = {
-            id: type + "-" + Date.now(), type: type, screen: s.name,
-            x: Math.round((s.width - d.w) / 2 / grid) * grid + shift,
-            y: Math.round((s.height - d.h) / 2 / grid) * grid + shift,
-            w: d.w, h: d.h, opacity: 0.85, radius: 18,
-            enabled: true, locked: false, above: false, options: options
+            id: d.id + "-" + Date.now(), type: c.type, variant: d.id, screen: s.name,
+            x: Math.round((s.width - d.w) / 2) + shift,
+            y: Math.round((s.height - d.h) / 4) + shift,
+            w: d.w, h: d.h, opacity: d.bg, radius: 28,
+            enabled: true, locked: false, above: false, options: defaults(d)
         }
         commit(items.concat([it]))
         selectedId = it.id
-        arranging = true
+        hiddenAll = false
+        opened = true
+        click()
+        return true
+    }
+
+    function duplicate(id) {
+        const it = find(id)
+        if (!it) return
+        const copy = Object.assign({}, it, {
+            id: it.type + "-" + Date.now(), options: Object.assign({}, it.options)
+        })
+        commit(items.concat([copy]))
+        place(copy.id, it.x + 40, it.y + 40, it.w, it.h)
+        selectedId = copy.id
         click()
     }
 
+    // сначала проигрывается анимация, потом виджет убирается из списка
+    property var dying: []
     function remove(id) {
+        if (!id || dying.indexOf(id) >= 0) return
         if (selectedId === id) selectedId = ""
-        commit(items.filter(i => i.id !== id))
+        dying = dying.concat([id])
         click()
+        reaper.restart()
+    }
+    Timer {
+        id: reaper
+        interval: 420
+        onTriggered: {
+            const gone = dying
+            dying = []
+            commit(items.filter(i => gone.indexOf(i.id) < 0))
+        }
     }
 
-    // Позиция и размер всегда остаются в пределах экрана
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
+
     function place(id, x, y, w, h) {
         const it = find(id)
         if (!it) return
         const s = screenFor(it.screen)
-        w = Math.max(80, Math.min(s.width, w))
-        h = Math.max(60, Math.min(s.height, h))
-        x = Math.max(0, Math.min(s.width - w, x))
-        y = Math.max(0, Math.min(s.height - h, y))
-        update(id, { x: x, y: y, w: w, h: h })
+        w = clamp(w, 80, s.width)
+        h = clamp(h, 60, s.height)
+        update(id, { x: clamp(x, 0, s.width - w), y: clamp(y, 0, s.height - h), w: w, h: h })
     }
 
-    function click() { if (soundManager) soundManager.play("click.wav") }
-    function toggle() { opened = !opened; click() }
+    // Прилипание: сначала к краям и центрам (экрана и соседей), иначе к сетке
+    // пары [линия, точка виджета, радиус захвата, приоритет]: центр липнет только к центру,
+    // край к краю, поэтому случайных прилипаний нет
+    function axisMarks(size, total, others) {
+        const m = [[total / 2, size / 2, 22, 6], [24, 0, 10, 0], [total - 24, size, 10, 0]]
+        others.forEach(o => {
+            const start = o[0], end = o[0] + o[1]
+            m.push([start + o[1] / 2, size / 2, 14, 3])
+            m.push([start, 0, 10, 1], [end, size, 10, 1])
+            // встык с отступом 16 px
+            m.push([end + 16, 0, 10, 0], [start - 16, size, 10, 0])
+        })
+        return m
+    }
+    function snapAxis(pos, size, total, others) {
+        let best = null
+        for (const [line, off, reach, rank] of axisMarks(size, total, others)) {
+            const dist = Math.abs(pos + off - line)
+            if (dist < reach && (!best || dist - rank < best.score))
+                best = { score: dist - rank, pos: Math.round(line - off), line: line }
+        }
+        if (best) return best
+        const g = gridSize || 1
+        return { pos: Math.round(pos / g) * g, line: -1 }
+    }
+    // при растягивании к тем же линиям липнет правый или нижний край
+    function snapEdge(start, size, total, others) {
+        const lines = [total / 2, total - 24]
+        others.forEach(o => lines.push(o[0], o[0] + o[1] / 2, o[0] + o[1]))
+        const end = start + size
+        const hit = lines.filter(l => Math.abs(end - l) < 10).sort((p, q) => Math.abs(end - p) - Math.abs(end - q))[0]
+        if (hit !== undefined) return { size: hit - start, line: hit }
+        // тот же размер, что у соседа
+        const same = others.find(o => Math.abs(o[1] - size) < 10)
+        if (same) return { size: same[1], line: -1 }
+        const g = gridSize || 1
+        return { size: Math.round(size / g) * g, line: -1 }
+    }
+
+    function neighbours(id, name) {
+        return items.filter(i => i.id !== id && i.enabled && screenFor(i.screen).name === name)
+    }
+    function snap(id, x, y, w, h) {
+        const s = screenFor(find(id).screen)
+        const near = neighbours(id, s.name)
+        const ax = snapAxis(x, w, s.width, near.map(i => [i.x, i.w]))
+        const ay = snapAxis(y, h, s.height, near.map(i => [i.y, i.h]))
+        return { x: clamp(ax.pos, 0, s.width - w), y: clamp(ay.pos, 0, s.height - h),
+                 w: w, h: h, gx: ax.line, gy: ay.line, screen: s.name }
+    }
+    function snapSize(id, x, y, w, h) {
+        const s = screenFor(find(id).screen)
+        const near = neighbours(id, s.name)
+        const ax = snapEdge(x, w, s.width, near.map(i => [i.x, i.w]))
+        const ay = snapEdge(y, h, s.height, near.map(i => [i.y, i.h]))
+        return { x: x, y: y, w: clamp(ax.size, 80, s.width - x), h: clamp(ay.size, 60, s.height - y),
+                 gx: ax.line, gy: ay.line, screen: s.name }
+    }
+
+    function play(name) { if (soundManager) soundManager.play(name) }
+    function click() { play("click.wav") }
+    function toggle() { opened = !opened }
+    function typeList() {
+        return catalog.map(c => c.type + "  " + c.title + ": " + c.variants.map(v => v.id).join(", ")).join("\n")
+    }
+    function itemList() {
+        return items.map(i => i.id + "  " + i.screen + "  " + i.x + "," + i.y + "  "
+                              + i.w + "x" + i.h + (i.enabled ? "" : "  скрыт")).join("\n")
+               || "виджетов нет"
+    }
 
     FileView {
         id: file
         path: Quickshell.env("HOME") + "/.config/quickshell/widgets.json"
         printErrors: false
+        blockLoading: true
         onLoaded: {
             try {
-                root.commit(JSON.parse(text()).items || [], false)
+                const data = JSON.parse(text())
+                root.commit((data.items || []).map(root.migrate), false)
+                root.gridSize = data.grid ?? 20
             } catch (e) {
-                // Битый файл не затираем
-                root.canSave = false
+                root.canSave = false   // битый файл не затираем
                 console.warn("widgets.json не прочитан:", e)
             }
         }
     }
-
     Timer {
         id: saveTimer
         interval: 400
-        onTriggered: if (root.canSave) file.setText(JSON.stringify({ items: root.items }, null, 2))
+        onTriggered: if (root.canSave)
+            file.setText(JSON.stringify({ grid: root.gridSize, items: root.items }, null, 2))
     }
 
-    // ===== Виджеты на рабочем столе =====
+    // ===== Окна на рабочем столе =====
     Variants {
         model: root.ids
 
@@ -139,10 +400,9 @@ Scope {
             id: win
             required property var modelData
             readonly property var cfg: root.find(modelData)
-            readonly property var def: cfg ? root.defFor(cfg.type) : null
 
             screen: root.screenFor(cfg ? cfg.screen : "")
-            visible: !!(cfg && cfg.enabled && def)
+            visible: !!(cfg && cfg.enabled) && !root.hiddenAll
             color: "transparent"
             anchors { top: true; left: true }
             margins { left: win.cfg ? win.cfg.x : 0; top: win.cfg ? win.cfg.y : 0 }
@@ -152,435 +412,22 @@ Scope {
             WlrLayershell.layer: cfg && cfg.above ? WlrLayer.Top : WlrLayer.Bottom
             WlrLayershell.namespace: "nyx-widget"
 
-            Rectangle {
+            WidgetView {
                 anchors.fill: parent
-                radius: win.cfg ? win.cfg.radius : 0
-                color: Qt.alpha(root.cBg, win.cfg ? win.cfg.opacity : 0)
-            }
-
-            Loader {
-                id: content
-                anchors.fill: parent
-                source: win.def && win.def.source ? Qt.resolvedUrl(win.def.source) : ""
-            }
-            Binding { target: content.item; property: "theme"; value: root.theme; when: content.item !== null }
-            Binding { target: content.item; property: "config"; value: win.cfg; when: content.item !== null }
-
-            Text {
-                anchors.centerIn: parent
-                visible: !content.item
-                text: win.def ? win.def.title : ""
-                color: root.cDim
-                font.pixelSize: 13
+                store: root
+                cfg: win.cfg
+                opacity: root.lifted ? 0 : 1
             }
         }
     }
 
-    // ===== Режим расстановки =====
-    // Рамки двигаются по неподвижному полноэкранному слою, поэтому перетаскивание не дрожит
     LazyLoader {
-        active: root.arranging
+        active: root.mounted
 
         Variants {
             model: Quickshell.screens
 
-            PanelWindow {
-                id: editor
-                required property var modelData
-                screen: modelData
-                color: Qt.rgba(0, 0, 0, 0.25)
-                anchors { top: true; bottom: true; left: true; right: true }
-                exclusionMode: ExclusionMode.Ignore
-                WlrLayershell.layer: WlrLayer.Top
-                WlrLayershell.namespace: "nyx-widget-editor"
-
-                Item {
-                    id: canvas
-                    anchors.fill: parent
-
-                    MouseArea { anchors.fill: parent; onClicked: root.selectedId = "" }
-
-                    Repeater {
-                        model: root.ids
-
-                        Rectangle {
-                            id: frame
-                            required property var modelData
-                            readonly property var cfg: root.find(modelData)
-                            readonly property bool current: root.selectedId === modelData
-
-                            visible: !!(cfg && cfg.enabled)
-                                     && root.screenFor(cfg.screen).name === editor.modelData.name
-                            x: cfg ? cfg.x : 0
-                            y: cfg ? cfg.y : 0
-                            width: cfg ? cfg.w : 0
-                            height: cfg ? cfg.h : 0
-                            radius: cfg ? cfg.radius : 0
-                            color: Qt.alpha(root.cAccent, current ? 0.14 : 0.05)
-                            border.width: current ? 2 : 1
-                            border.color: current ? root.cAccent : root.cDim
-
-                            DragArea { anchors.fill: parent; cfg: frame.cfg; scene: canvas }
-
-                            Rectangle {
-                                visible: frame.current && !!frame.cfg && !frame.cfg.locked
-                                anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
-                                width: 14; height: 14; radius: 7
-                                color: root.cAccent
-                                DragArea {
-                                    anchors.fill: parent
-                                    anchors.margins: -6
-                                    resize: true
-                                    cfg: frame.cfg
-                                    scene: canvas
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Перемещение и изменение размера. Shift отключает привязку к сетке
-    component DragArea: MouseArea {
-        property var cfg: null
-        property Item scene: null
-        property bool resize: false
-        property point start
-        property var origin: null
-
-        cursorShape: cfg && cfg.locked ? Qt.ArrowCursor
-                   : resize ? Qt.SizeFDiagCursor : Qt.SizeAllCursor
-        preventStealing: true
-
-        onPressed: function(mouse) {
-            if (!cfg) return
-            root.selectedId = cfg.id
-            start = mapToItem(scene, mouse.x, mouse.y)
-            origin = { x: cfg.x, y: cfg.y, w: cfg.w, h: cfg.h }
-        }
-        onPositionChanged: function(mouse) {
-            if (!pressed || !origin || cfg.locked) return
-            const p = mapToItem(scene, mouse.x, mouse.y)
-            const step = mouse.modifiers & Qt.ShiftModifier ? 1 : root.grid
-            const snap = v => Math.round(v / step) * step
-            const dx = p.x - start.x, dy = p.y - start.y
-            if (resize) root.place(cfg.id, origin.x, origin.y, snap(origin.w + dx), snap(origin.h + dy))
-            else root.place(cfg.id, snap(origin.x + dx), snap(origin.y + dy), origin.w, origin.h)
-        }
-    }
-
-    // ===== Элементы панели =====
-    component Label: Text {
-        color: root.cText
-        font.pixelSize: 13
-        elide: Text.ElideRight
-    }
-
-    component Chip: Rectangle {
-        id: chip
-        property string text
-        property bool on: false
-        signal clicked()
-
-        implicitWidth: chipText.implicitWidth + 24
-        implicitHeight: 30
-        radius: 10
-        color: on ? root.cAccent : Qt.alpha(root.cText, hover.containsMouse ? 0.12 : 0.06)
-
-        Label {
-            id: chipText
-            anchors.centerIn: parent
-            text: chip.text
-            color: chip.on ? root.cBg : root.cText
-        }
-        MouseArea {
-            id: hover
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: chip.clicked()
-        }
-    }
-
-    component Stepper: Item {
-        id: st
-        property string label
-        property real value: 0
-        property real step: 1
-        property real min: 0
-        property real max: 10000
-        property string shown: Math.round(value)
-        signal moved(real v)
-
-        width: parent ? parent.width : 0
-        height: 30
-        function bump(d) { moved(Math.max(min, Math.min(max, value + d * step))) }
-
-        Label { anchors.verticalCenter: parent.verticalCenter; text: st.label; color: root.cDim }
-        Row {
-            anchors.right: parent.right
-            spacing: 6
-            Chip { text: "−"; onClicked: st.bump(-1) }
-            Label {
-                width: 48; height: 30
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                text: st.shown
-            }
-            Chip { text: "+"; onClicked: st.bump(1) }
-        }
-    }
-
-    // ===== Панель =====
-    LazyLoader {
-        active: root.opened
-
-        PanelWindow {
-            color: "transparent"
-            anchors { top: true; bottom: true; right: true }
-            margins { top: 48; bottom: 12; right: 12 }
-            implicitWidth: 340
-            exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
-            WlrLayershell.namespace: "nyx-widget-panel"
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 24
-                color: root.cBg
-                border.color: root.cBorder
-                focus: true
-
-                Keys.onPressed: function(e) {
-                    const it = root.selected
-                    const d = e.modifiers & Qt.ShiftModifier ? 1 : root.grid
-                    const move = (dx, dy) => {
-                        if (it && !it.locked) root.place(it.id, it.x + dx, it.y + dy, it.w, it.h)
-                    }
-                    if (e.key === Qt.Key_Escape) root.opened = false
-                    else if (e.key === Qt.Key_Delete && it) root.remove(it.id)
-                    else if (e.key === Qt.Key_Left) move(-d, 0)
-                    else if (e.key === Qt.Key_Right) move(d, 0)
-                    else if (e.key === Qt.Key_Up) move(0, -d)
-                    else if (e.key === Qt.Key_Down) move(0, d)
-                    else return
-                    e.accepted = true
-                }
-
-                Flickable {
-                    anchors.fill: parent
-                    anchors.margins: 18
-                    contentHeight: column.height
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-
-                    Column {
-                        id: column
-                        width: parent.width
-                        spacing: 12
-
-                        Item {
-                            width: parent.width
-                            height: 30
-                            Label {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Виджеты"
-                                font.pixelSize: 18
-                                font.weight: Font.DemiBold
-                            }
-                            Row {
-                                anchors.right: parent.right
-                                spacing: 6
-                                Chip {
-                                    text: root.arranging ? "Готово" : "Расставить"
-                                    on: root.arranging
-                                    onClicked: { root.arranging = !root.arranging; root.click() }
-                                }
-                                Chip { text: "✕"; onClicked: root.opened = false }
-                            }
-                        }
-
-                        Flow {
-                            width: parent.width
-                            spacing: 6
-                            Repeater {
-                                model: root.catalog
-                                Chip {
-                                    required property var modelData
-                                    text: "+ " + modelData.title
-                                    onClicked: root.add(modelData.type)
-                                }
-                            }
-                        }
-
-                        Rectangle { width: parent.width; height: 1; color: root.cBorder }
-
-                        Label {
-                            visible: root.ids.length === 0
-                            width: parent.width
-                            wrapMode: Text.WordWrap
-                            color: root.cDim
-                            text: "На рабочем столе пусто. Добавьте блок кнопкой выше."
-                        }
-
-                        Repeater {
-                            model: root.ids
-
-                            Rectangle {
-                                id: row
-                                required property var modelData
-                                required property int index
-                                readonly property var cfg: root.find(modelData)
-                                readonly property var def: cfg ? root.defFor(cfg.type) : null
-
-                                width: column.width
-                                height: 42
-                                radius: 12
-                                color: Qt.alpha(root.cAccent, root.selectedId === modelData ? 0.18 : 0)
-
-                                MouseArea { anchors.fill: parent; onClicked: root.selectedId = row.modelData }
-
-                                Label {
-                                    anchors { left: parent.left; leftMargin: 10; right: actions.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                    text: (row.def ? row.def.title : "Неизвестный тип") + " " + (row.index + 1)
-                                    opacity: row.cfg && row.cfg.enabled ? 1 : 0.45
-                                }
-                                Row {
-                                    id: actions
-                                    anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                                    spacing: 6
-                                    Chip {
-                                        text: row.cfg && row.cfg.enabled ? "Скрыть" : "Показать"
-                                        onClicked: root.update(row.modelData, { enabled: !row.cfg.enabled })
-                                    }
-                                    Chip { text: "Убрать"; onClicked: root.remove(row.modelData) }
-                                }
-                            }
-                        }
-
-                        // ----- Настройки выбранного -----
-                        Column {
-                            id: props
-                            readonly property var it: root.selected
-                            readonly property var def: it ? root.defFor(it.type) : null
-                            visible: it !== null
-                            width: parent.width
-                            spacing: 8
-
-                            function patch(p) { if (it) root.update(it.id, p) }
-                            function geom(w, h) { if (it) root.place(it.id, it.x, it.y, w, h) }
-
-                            Rectangle { width: parent.width; height: 1; color: root.cBorder }
-
-                            Stepper {
-                                label: "Ширина"; step: 20; min: 80
-                                value: props.it ? props.it.w : 0
-                                onMoved: v => props.geom(v, props.it.h)
-                            }
-                            Stepper {
-                                label: "Высота"; step: 20; min: 60
-                                value: props.it ? props.it.h : 0
-                                onMoved: v => props.geom(props.it.w, v)
-                            }
-                            Stepper {
-                                label: "Непрозрачность фона"; step: 0.05; min: 0; max: 1
-                                value: props.it ? props.it.opacity : 0
-                                shown: Math.round(value * 100) + "%"
-                                onMoved: v => props.patch({ opacity: v })
-                            }
-                            Stepper {
-                                label: "Скругление"; step: 2; max: 60
-                                value: props.it ? props.it.radius : 0
-                                onMoved: v => props.patch({ radius: v })
-                            }
-
-                            Flow {
-                                width: parent.width
-                                spacing: 6
-                                Chip {
-                                    text: "Закрепить"
-                                    on: !!props.it && props.it.locked
-                                    onClicked: props.patch({ locked: !props.it.locked })
-                                }
-                                Chip {
-                                    text: "Поверх окон"
-                                    on: !!props.it && props.it.above
-                                    onClicked: props.patch({ above: !props.it.above })
-                                }
-                            }
-
-                            Flow {
-                                width: parent.width
-                                spacing: 6
-                                visible: Quickshell.screens.length > 1
-                                Repeater {
-                                    model: Quickshell.screens
-                                    Chip {
-                                        required property var modelData
-                                        text: modelData.name
-                                        on: !!props.it && root.screenFor(props.it.screen).name === modelData.name
-                                        onClicked: {
-                                            props.patch({ screen: modelData.name })
-                                            root.place(props.it.id, props.it.x, props.it.y, props.it.w, props.it.h)
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Собственные настройки виджета из каталога
-                            Repeater {
-                                model: props.def ? props.def.options : []
-
-                                Column {
-                                    id: opt
-                                    required property var modelData
-                                    readonly property var value: props.it ? props.it.options[modelData.key] ?? modelData.def : modelData.def
-                                    width: props.width
-                                    spacing: 6
-
-                                    Chip {
-                                        visible: opt.modelData.type === "bool"
-                                        text: opt.modelData.label
-                                        on: opt.value === true
-                                        onClicked: root.setOption(props.it.id, opt.modelData.key, !opt.value)
-                                    }
-                                    Stepper {
-                                        visible: opt.modelData.type === "number"
-                                        label: opt.modelData.label
-                                        value: opt.modelData.type === "number" ? opt.value : 0
-                                        step: opt.modelData.step ?? 1
-                                        min: opt.modelData.min ?? 0
-                                        max: opt.modelData.max ?? 100
-                                        onMoved: v => root.setOption(props.it.id, opt.modelData.key, v)
-                                    }
-                                    Label {
-                                        visible: opt.modelData.type === "choice"
-                                        text: opt.modelData.label
-                                        color: root.cDim
-                                    }
-                                    Flow {
-                                        visible: opt.modelData.type === "choice"
-                                        width: parent.width
-                                        spacing: 6
-                                        Repeater {
-                                            model: opt.modelData.values || []
-                                            Chip {
-                                                required property var modelData
-                                                text: modelData
-                                                on: opt.value === modelData
-                                                onClicked: root.setOption(props.it.id, opt.modelData.key, modelData)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            Editor { store: root }
         }
     }
 }

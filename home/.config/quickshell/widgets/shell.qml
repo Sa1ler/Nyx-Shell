@@ -30,5 +30,11 @@ ShellRoot {
         function toggle(): void { panel.toggle() }
         function open(): void   { panel.opened = true }
         function close(): void  { panel.opened = false }
+
+        function add(type: string): string { return panel.add(type) ? "добавлен: " + type : "нет типа: " + type }
+        function types(): string  { return panel.typeList() }
+        function list(): string   { return panel.itemList() }
+        function showAll(): void  { panel.hiddenAll = false }
+        function hideAll(): void  { panel.hiddenAll = true }
     }
 }

@@ -45,4 +45,5 @@ unzip
 uwsm
 wev
 wget
+zenity
 zram-generator

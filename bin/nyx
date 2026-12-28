@@ -14,6 +14,7 @@ SETTINGS="$QS_DIR/settings.json"
 THEMES_DIR="$QS_DIR/themes"
 IPC_BAR="bar"          # шелл, в котором живёт IpcHandler "topbar"
 IPC_CC="controlcenter" # шелл центра управления (IpcHandler "controlcenter")
+IPC_WG="widgets"       # шелл виджетов (IpcHandler "widgets")
 
 
 # ---------- утилиты ----------
@@ -155,10 +156,41 @@ cmd_ipc() {
     qs -c "$sh" ipc call "$@"
 }
 
-# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel
+wg_call() { qs -c "$IPC_WG" ipc call widgets "$@"; }
+
+wg_ensure() {         # запустить шелл виджетов и дождаться IPC
+    [ -f "$QS_DIR/$IPC_WG/shell.qml" ] || { echo "нет шелла: $IPC_WG" >&2; return 1; }
+    is_running "$IPC_WG" || cmd_start "$IPC_WG" || return 1
+    local i
+    for i in $(seq 30); do
+        qs -c "$IPC_WG" ipc show 2>/dev/null | grep -q 'target widgets' && return 0
+        sleep 0.1
+    done
+    echo "виджеты не отвечают, смотрите: nyx log $IPC_WG" >&2
+    return 1
+}
+
+# nyx widgets [toggle|open|close|add <тип>|types|list|show|hide]
+cmd_widgets() {
+    local a="${1:-toggle}"
+    case "$a" in
+        toggle|open|types|list) wg_ensure && wg_call "$a" ;;
+        add)  [ -n "${2:-}" ] || { echo "использование: nyx widgets add <тип>" >&2; return 1; }
+              wg_ensure && wg_call add "$2" ;;
+        show) wg_ensure && wg_call showAll ;;
+        close|hide)
+              is_running "$IPC_WG" || { echo "= $IPC_WG не запущен"; return; }
+              if [ "$a" = hide ]; then wg_call hideAll; else wg_call close; fi ;;
+        *)    echo "использование: nyx widgets [toggle|open|close|add <тип>|types|list|show|hide]" >&2; return 1 ;;
+    esac
+}
+
+# быстрые режимы: nyx toggle launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel|widgets
 cmd_toggle() {
-    local m="${1:?режим: launcher theme wallpaper screenshot wifi bluetooth power panel}"
-    if [ "$m" = panel ]; then
+    local m="${1:?режим: launcher theme wallpaper screenshot wifi bluetooth power panel widgets}"
+    if [ "$m" = widgets ]; then
+        cmd_widgets toggle
+    elif [ "$m" = panel ]; then
         is_running "$IPC_CC" || cmd_start "$IPC_CC"
         qs -c "$IPC_CC" ipc call controlcenter toggle panel
     else
@@ -168,7 +200,9 @@ cmd_toggle() {
 
 cmd_close() {
     local m="${1:?режим}"
-    if [ "$m" = panel ]; then
+    if [ "$m" = widgets ]; then
+        cmd_widgets close
+    elif [ "$m" = panel ]; then
         qs -c "$IPC_CC" ipc call controlcenter close panel
     else
         qs -c "$IPC_BAR" ipc call topbar close "$m"
@@ -267,8 +301,14 @@ nyx: управление Quickshell и системой
   nyx log <шелл>               логи шелла
   nyx ipc [шелл] <target> <функция> [арг]   вызов IPC (без аргументов: список)
 
-  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel>   открыть/закрыть панель
+  nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel|widgets>   открыть/закрыть панель
   nyx close  <режим>
+
+  nyx widgets                  открыть/закрыть док виджетов
+  nyx widgets open|close       открыть или закрыть док
+  nyx widgets add <тип>        добавить виджет (types: список типов)
+  nyx widgets list             что стоит на рабочем столе
+  nyx widgets show|hide        показать или спрятать все виджеты
 
   nyx theme [имя]              показать или сменить тему
   nyx dnd   [on|off]           не беспокоить (без аргумента: переключить)
@@ -299,6 +339,7 @@ case "${1:-help}" in
     toggle) shift; cmd_toggle "$@" ;;
     close)  shift; cmd_close  "$@" ;;
     theme)  shift; cmd_theme  "$@" ;;
+    widgets|wg) shift; cmd_widgets "$@" ;;
     dnd)    shift; cmd_dnd    "$@" ;;
     night)  shift; cmd_night  "$@" ;;
     sound)  shift; cmd_sound  "$@" ;;

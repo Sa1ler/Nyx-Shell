@@ -61,6 +61,7 @@ hl.bind(mainMod .. " + W", exec("nyx toggle wallpaper"))
 hl.bind(mainMod .. " + B", exec("nyx toggle bluetooth"))
 hl.bind(mainMod .. " + P", exec("nyx toggle power"))
 hl.bind("F10",             exec("nyx toggle screenshot"))
+hl.bind(mainMod .. " + K", exec("nyx widgets"))
 
 
 -- =============================================================================
