@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import qs.services
 
 // Полоски или сплошная волна в любую сторону
 Item {

@@ -1,5 +1,7 @@
 import QtQuick
 import Quickshell
+import qs.ui
+import qs.views
 
 // Настройки выбранного виджета: карточка рядом с ним
 Rectangle {

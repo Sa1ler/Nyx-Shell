@@ -3,6 +3,8 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.core
+import qs.services    // views/ грузятся по пути, без этой строки плеер и cava не найдутся
 
 ShellRoot {
     SettingsManager { id: settingsMgr }

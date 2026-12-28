@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell.Services.Mpris
+import qs.services
 
 // Четыре вида: карточка, фигура, винил и аура
 Item {

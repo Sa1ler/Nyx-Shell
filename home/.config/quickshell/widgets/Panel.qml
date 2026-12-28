@@ -3,9 +3,11 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import qs.editor
+import qs.views
 
 // Хранилище раскладки, каталог и окна виджетов.
-// Редактор: Editor.qml, меню: Dock.qml, часы: clocks/
+// Редактор: editor/, вид виджетов: views/
 Scope {
     id: root
 
@@ -45,7 +47,7 @@ Scope {
     // Категория -> виды. Новый вид часов — ещё одна запись в variants
     readonly property var catalog: [
         { type: "clock", title: "Часы", variants: [
-            { id: "digital", title: "Цифры", source: "clocks/DigitalClock.qml", w: 360, h: 180, bg: 0, options: [
+            { id: "digital", title: "Цифры", source: "clock/DigitalClock.qml", w: 360, h: 180, bg: 0, options: [
                 { key: "format", label: "Формат", type: "choice", def: "24 ч", values: ["24 ч", "12 ч"] },
                 { key: "layout", label: "Расположение", type: "choice", def: "В строку", values: ["В строку", "Столбиком"] },
                 { key: "font", label: "Шрифт", type: "choice", def: "Гротеск", values: ["Гротеск", "Антиква", "Моно"] },
@@ -56,7 +58,7 @@ Scope {
                 { key: "date", label: "Дата", type: "bool", def: true },
                 { key: "tint", label: "Цветные минуты", type: "bool", def: true }
             ] },
-            { id: "dome", title: "Material", source: "clocks/DomeClock.qml", w: 260, h: 260, bg: 0, options: [
+            { id: "dome", title: "Material", source: "clock/DomeClock.qml", w: 260, h: 260, bg: 0, options: [
                 { key: "shape", label: "Форма", type: "choice", def: "Печенье", values: ["Печенье", "Цветок", "Круг", "Квадрат"] },
                 { key: "tone", label: "Тон", type: "choice", def: "Тональный", values: ["Тональный", "Яркий", "Тёмный"] },
                 { key: "marks", label: "Разметка", type: "choice", def: "Цифры", values: ["Цифры", "Точки", "Нет"] },
@@ -67,7 +69,7 @@ Scope {
             ] }
         ] },
         { type: "photo", title: "Фото", variants: [
-            { id: "photo", title: "Фото", source: "PhotoView.qml", w: 260, h: 260, bg: 0, options: [
+            { id: "photo", title: "Фото", source: "photo/PhotoView.qml", w: 260, h: 260, bg: 0, options: [
                 { key: "path", label: "Выбрать фото", type: "file", def: "" },
                 { key: "shape", label: "Форма", type: "choice", def: "Прямоугольник", values: ["Прямоугольник", "Круг", "Печенье", "Цветок", "Сердце", "Соты", "Арка", "Полароид"] },
                 { key: "filter", label: "Фильтр", type: "choice", def: "Нет", values: ["Нет", "Ч/Б", "Сепия", "В тон"] },
@@ -81,7 +83,7 @@ Scope {
             ] }
         ] },
         { type: "music", title: "Музыка", variants: [
-            { id: "bars", title: "Полоски", source: "VisualizerView.qml", w: 420, h: 160, bg: 0, options: [
+            { id: "bars", title: "Полоски", source: "visualizer/VisualizerView.qml", w: 420, h: 160, bg: 0, options: [
                 { key: "dir", label: "Направление", type: "choice", def: "Вверх", values: ["Вверх", "Вниз", "Влево", "Вправо", "Центр ↕", "Центр ↔"] },
                 { key: "color", label: "Цвет", type: "choice", def: "Акцент", values: ["Акцент", "Белый", "Градиент"] },
                 { key: "gain", label: "Чувствительность", type: "number", def: 100, min: 30, max: 200, step: 5 },
@@ -91,7 +93,7 @@ Scope {
                 { key: "mirror", label: "Симметрия", type: "bool", def: false },
                 { key: "reverse", label: "Обратный порядок", type: "bool", def: false }
             ] },
-            { id: "wave", title: "Волна", source: "VisualizerView.qml", w: 420, h: 160, bg: 0, options: [
+            { id: "wave", title: "Волна", source: "visualizer/VisualizerView.qml", w: 420, h: 160, bg: 0, options: [
                 { key: "dir", label: "Направление", type: "choice", def: "Вверх", values: ["Вверх", "Вниз", "Влево", "Вправо", "Центр ↕", "Центр ↔"] },
                 { key: "color", label: "Цвет", type: "choice", def: "Акцент", values: ["Акцент", "Белый", "Градиент"] },
                 { key: "gain", label: "Чувствительность", type: "number", def: 100, min: 30, max: 200, step: 5 },
@@ -103,10 +105,10 @@ Scope {
             ] }
         ] },
         { type: "media", title: "Плеер", variants: [
-            { id: "card", title: "Карточка", source: "MediaView.qml", w: 460, h: 180, bg: 0, options: [{ key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
-            { id: "shape", title: "Фигура", source: "MediaView.qml", w: 260, h: 340, bg: 0, options: [{ key: "shape", label: "Форма", type: "choice", def: "Печенье", values: ["Печенье", "Цветок", "Круг", "Квадрат"] }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
-            { id: "disc", title: "Винил", source: "MediaView.qml", w: 300, h: 300, bg: 0, options: [{ key: "speed", label: "Скорость", type: "choice", def: "33", values: ["33", "45", "Медленно"] }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
-            { id: "aura", title: "Аура", source: "MediaView.qml", w: 420, h: 240, bg: 0, options: [{ key: "blur", label: "Размытие", type: "number", def: 80, min: 0, max: 100, step: 5 }, { key: "dim", label: "Затемнение", type: "number", def: 35, min: 0, max: 100, step: 5 }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] }
+            { id: "card", title: "Карточка", source: "player/MediaView.qml", w: 460, h: 180, bg: 0, options: [{ key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
+            { id: "shape", title: "Фигура", source: "player/MediaView.qml", w: 260, h: 340, bg: 0, options: [{ key: "shape", label: "Форма", type: "choice", def: "Печенье", values: ["Печенье", "Цветок", "Круг", "Квадрат"] }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
+            { id: "disc", title: "Винил", source: "player/MediaView.qml", w: 300, h: 300, bg: 0, options: [{ key: "speed", label: "Скорость", type: "choice", def: "33", values: ["33", "45", "Медленно"] }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] },
+            { id: "aura", title: "Аура", source: "player/MediaView.qml", w: 420, h: 240, bg: 0, options: [{ key: "blur", label: "Размытие", type: "number", def: 80, min: 0, max: 100, step: 5 }, { key: "dim", label: "Затемнение", type: "number", def: 35, min: 0, max: 100, step: 5 }, { key: "tint", label: "Цвет из обложки", type: "bool", def: true }] }
         ] },
         { type: "blank", title: "Блок", variants: [
             { id: "blank", title: "Блок", source: "", w: 240, h: 140, bg: 0.8, options: [] }

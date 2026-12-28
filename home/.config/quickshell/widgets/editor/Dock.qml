@@ -1,4 +1,6 @@
 import QtQuick
+import qs.ui
+import qs.views
 
 // Нижняя панель: только добавление виджетов и общие настройки
 Rectangle {
