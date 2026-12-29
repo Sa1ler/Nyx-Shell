@@ -15,6 +15,7 @@ THEMES_DIR="$QS_DIR/themes"
 IPC_BAR="bar"          # шелл, в котором живёт IpcHandler "topbar"
 IPC_CC="controlcenter" # шелл центра управления (IpcHandler "controlcenter")
 IPC_WG="widgets"       # шелл виджетов (IpcHandler "widgets")
+IPC_LOCK="lockscreen"  # шелл блокировки (IpcHandler "lockscreen")
 
 
 # ---------- утилиты ----------
@@ -33,7 +34,7 @@ pids_of() {           # PID процессов шелла $1
 is_running() { [ -n "$(pids_of "$1")" ]; }
 
 resolve() {           # "all" или имя -> список имён
-    if [ "$1" = "all" ] || [ -z "$1" ]; then shells; else
+    if [ "$1" = "all" ] || [ -z "$1" ]; then shells | grep -vx "$IPC_LOCK"; else
         [ -f "$QS_DIR/$1/shell.qml" ] || { echo "нет шелла: $1" >&2; return 1; }
         echo "$1"
     fi
@@ -57,6 +58,7 @@ cpu_ticks() {         # utime+stime процесса в тиках
 
 cmd_start() {
     local n
+    [ "${1:-}" = "$IPC_LOCK" ] && { echo "локскрин запускается только блокировкой: nyx lock"; return; }
     for n in $(resolve "${1:-all}"); do
         if is_running "$n"; then echo "= $n уже запущен"; continue; fi
         qs -c "$n" -d && echo "+ $n запущен"
@@ -66,13 +68,16 @@ cmd_start() {
 cmd_stop() {
     local n
     for n in $(resolve "${1:-all}"); do
+        [ "$n" = "$IPC_LOCK" ] && lock_busy && { echo "! $n: экран заблокирован, не трогаю"; continue; }
         if is_running "$n"; then qs kill -c "$n" && echo "- $n остановлен"; else echo "= $n не запущен"; fi
     done
 }
 
 cmd_reload() {
     local n
+    [ "${1:-}" = "$IPC_LOCK" ] && { echo "локскрин запускается только блокировкой: nyx lock"; return; }
     for n in $(resolve "${1:-all}"); do
+        [ "$n" = "$IPC_LOCK" ] && lock_busy && { echo "! $n: экран заблокирован, не трогаю"; continue; }
         is_running "$n" && qs kill -c "$n"
         sleep 0.3
         qs -c "$n" -d && echo "↻ $n перезапущен"
@@ -290,6 +295,59 @@ cmd_libs() {          # подозрительные загруженные би
     done
 }
 
+# ---------- локскрин ----------
+
+lock_ipc() { timeout 3 qs -c "$IPC_LOCK" ipc call lockscreen "$@" 2>/dev/null; }
+
+# Заблокирован ли экран. Если шелл запущен, но не отвечает, считаем что да:
+# убить активную блокировку = остаться перед пустым экраном
+lock_busy() { is_running "$IPC_LOCK" && [ "$(lock_ipc isLocked)" != false ]; }
+
+lock_start() {        # локскрин блокирует сразу после запуска; -n не даст запустить второй
+    qs -c "$IPC_LOCK" -n -d >/dev/null
+}
+
+lock_test_cycle() {   # блокировка, которая сама снимется через 40 секунд
+    is_running "$IPC_LOCK" && { qs kill -c "$IPC_LOCK"; sleep 0.3; }
+    NYX_LOCK_TEST=1 lock_start && echo "тест: экран заблокируется, снимется сам через 40 секунд"
+}
+
+lock_check() {
+    local ok="${C_OK}ok${C_0}" bad="${C_BAD}нет${C_0}" f
+    command -v grim >/dev/null && echo "grim: $ok" || echo "grim: $bad"
+    command -v hypridle >/dev/null && echo "hypridle: $ok" || echo "hypridle: $bad"
+    pgrep -x hypridle >/dev/null && echo "hypridle запущен: $ok" || echo "hypridle запущен: $bad"
+    [ -f "$QS_DIR/$IPC_LOCK/pam/password.conf" ] && echo "pam/password.conf: $ok" || echo "pam/password.conf: $bad"
+    for f in SettingsManager ThemeManager SoundManager; do
+        [ -e "$QS_DIR/$IPC_LOCK/$f.qml" ] || echo "ссылка $f.qml: $bad"
+    done
+    hyprctl getoption misc:allow_session_lock_restore 2>/dev/null | grep -Eq 'int: 1|true' \
+        && echo "восстановление блокировки: $ok" || echo "восстановление блокировки: $bad"
+}
+
+# nyx lock [now|status|test|rescue|log|check]
+cmd_lock() {
+    [ -f "$QS_DIR/$IPC_LOCK/shell.qml" ] || { echo "нет шелла: $IPC_LOCK" >&2; return 1; }
+    case "${1:-now}" in
+        now)    if is_running "$IPC_LOCK"; then lock_ipc lock; else lock_start; fi ;;
+        status) if lock_busy; then echo "экран заблокирован"
+                else echo "экран не заблокирован, локскрин спит"; fi ;;
+        test)   lock_busy && { echo "экран уже заблокирован" >&2; return 1; }
+                lock_test_cycle ;;
+        rescue) # из TTY: находим сокет Wayland и перезапускаем блокировку
+                if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+                    local s
+                    for s in "$XDG_RUNTIME_DIR"/wayland-*; do
+                        [ -S "$s" ] && { export WAYLAND_DISPLAY="${s##*/}"; break; }
+                    done
+                fi
+                lock_test_cycle ;;
+        log)    qs log -c "$IPC_LOCK" ;;
+        check)  lock_check ;;
+        *)      echo "использование: nyx lock [status|test|rescue|log|check]" >&2; return 1 ;;
+    esac
+}
+
 cmd_help() {
 cat <<'EOF'
 nyx: управление Quickshell и системой
@@ -303,6 +361,12 @@ nyx: управление Quickshell и системой
 
   nyx toggle <launcher|theme|wallpaper|screenshot|wifi|bluetooth|power|panel|widgets>   открыть/закрыть панель
   nyx close  <режим>
+
+  nyx lock                     заблокировать экран
+  nyx lock status|check        состояние и проверка зависимостей
+  nyx lock test                тест с автоснятием через 40 с
+  nyx lock rescue              из TTY: выбраться, если локскрин завис или упал
+  nyx lock log                 логи последнего запуска
 
   nyx widgets                  открыть/закрыть док виджетов
   nyx widgets open|close       открыть или закрыть док
@@ -339,6 +403,7 @@ case "${1:-help}" in
     toggle) shift; cmd_toggle "$@" ;;
     close)  shift; cmd_close  "$@" ;;
     theme)  shift; cmd_theme  "$@" ;;
+    lock)   shift; cmd_lock   "$@" ;;
     widgets|wg) shift; cmd_widgets "$@" ;;
     dnd)    shift; cmd_dnd    "$@" ;;
     night)  shift; cmd_night  "$@" ;;

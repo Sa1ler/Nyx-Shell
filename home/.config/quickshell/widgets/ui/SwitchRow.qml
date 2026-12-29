@@ -26,6 +26,8 @@ Rectangle {
         id: track
         anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
         width: 40; height: 22; radius: 11
+        scale: ma.containsMouse ? 1.08 : 1
+        Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
         color: line.checked ? line.pal.accent : line.pal.hover
         Behavior on color { ColorAnimation { duration: 220 } }
 

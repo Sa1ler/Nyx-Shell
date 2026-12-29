@@ -1,5 +1,6 @@
 import QtQuick
 import qs.views
+import qs.ui
 
 // Виджет в режиме редактирования. Двигается внутри одного слоя за курсором,
 // а окно на рабочем столе получает позицию один раз, после отпускания
@@ -37,10 +38,10 @@ Item {
     height: held ? lh : (cfg ? cfg.h : 0)
     z: held ? 2 : current ? 1 : 0
 
-    Behavior on x { enabled: frame.settle && frame.ready; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-    Behavior on y { enabled: frame.settle && frame.ready; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-    Behavior on width { enabled: frame.settle && frame.ready; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-    Behavior on height { enabled: frame.settle && frame.ready; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+    Behavior on x { enabled: frame.settle && frame.ready; NumberAnimation { duration: 340; easing.type: Easing.InOutCubic } }
+    Behavior on y { enabled: frame.settle && frame.ready; NumberAnimation { duration: 340; easing.type: Easing.InOutCubic } }
+    Behavior on width { enabled: frame.settle && frame.ready; NumberAnimation { duration: 340; easing.type: Easing.InOutCubic } }
+    Behavior on height { enabled: frame.settle && frame.ready; NumberAnimation { duration: 340; easing.type: Easing.InOutCubic } }
 
     Item {
         anchors.fill: parent
@@ -55,7 +56,27 @@ Item {
             }
         }
 
-        WidgetView { anchors.fill: parent; store: frame.store; cfg: frame.cfg; opacity: frame.cfg && frame.cfg.enabled ? 1 : 0.3 }
+        // тень «приподнятого» виджета во время перетаскивания
+        Surface {
+            anchors.fill: parent
+            radius: frame.cfg ? frame.cfg.radius : 0
+            color: "transparent"; line: "transparent"
+            opacity: frame.held ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+        }
+
+        // Содержимое сразу получает итоговый размер и только масштабируется вслед за рамкой:
+        // так оно не перестраивается на каждом кадре. При растягивании мышью размер живой
+        WidgetView {
+            id: view
+            width: frame.held || !frame.cfg ? frame.width : frame.cfg.w
+            height: frame.held || !frame.cfg ? frame.height : frame.cfg.h
+            anchors.centerIn: parent
+            scale: width > 0 && height > 0 ? Math.min(frame.width / width, frame.height / height) : 1
+            store: frame.store; cfg: frame.cfg
+            opacity: frame.cfg && frame.cfg.enabled ? 1 : 0.3
+        }
 
         Rectangle {
             anchors.fill: parent
@@ -71,7 +92,7 @@ Item {
             anchors.margins: -4
             radius: (frame.cfg ? frame.cfg.radius : 0) + 4
             color: "transparent"
-            border.width: 1
+            border.width: frame.current ? 2 : 1
             border.color: frame.current ? frame.store.cAccent : frame.store.cText
             opacity: !frame.up ? 0 : frame.current ? 1 : body.containsMouse ? 0.35 : 0.12
             Behavior on opacity { NumberAnimation { duration: 160 } }

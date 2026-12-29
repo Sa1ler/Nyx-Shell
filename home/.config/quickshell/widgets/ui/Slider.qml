@@ -33,14 +33,23 @@ Item {
     Rectangle {
         id: track
         x: 8; y: 32
-        width: parent.width - 16; height: 4; radius: 2
+        width: parent.width - 16; height: 6; radius: 3
         color: sl.pal.hover
-        Rectangle { width: knob.x + knob.width / 2; height: 4; radius: 2; color: sl.pal.accent }
+        Rectangle { width: knob.x + knob.width / 2; height: 6; radius: 3; color: sl.pal.accent }
         Rectangle {
             id: knob
             width: 16; height: 16; radius: 8
-            x: track.width * sl.ratio - 8; y: -6
+            x: track.width * sl.ratio - 8; y: -5
             color: sl.pal.text
+            border { width: 4; color: sl.pal.accent }
+            // ореол под пальцем
+            Rectangle {
+                anchors.centerIn: parent
+                width: 30; height: 30; radius: 15; z: -1
+                color: Qt.alpha(sl.pal.accent, 0.25)
+                scale: ma.pressed ? 1 : ma.containsMouse ? 0.85 : 0
+                Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+            }
             scale: ma.pressed ? 1.3 : ma.containsMouse ? 1.15 : 1
             Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack } }
             Behavior on x { enabled: !ma.pressed; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }

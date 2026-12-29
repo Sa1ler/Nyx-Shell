@@ -4,7 +4,7 @@ import qs.ui
 import qs.views
 
 // Настройки выбранного виджета: карточка рядом с ним
-Rectangle {
+Item {
     id: box
     property var store: null
     property bool up: false
@@ -77,17 +77,15 @@ Rectangle {
     y: pos.y
 
     width: 312
-    height: Math.min(540, parent.height - topSpace - bottomSpace)
-    radius: 24
-    color: store.cBg
-    border { width: 1; color: pal.line }
+    // высота по содержимому, без пустоты внизу
+    height: Math.min(540, parent.height - topSpace - bottomSpace, head.height + body.implicitHeight + foot.height + 56)
     opacity: open ? 1 : 0
     scale: open ? 1 : 0.9
     visible: opacity > 0
     transformOrigin: side === "right" ? Item.Left : side === "left" ? Item.Right
                      : side === "bottom" ? Item.Top : Item.Bottom
     Behavior on opacity { NumberAnimation { duration: 160 } }
-    Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutBack } }
+    Behavior on scale { NumberAnimation { duration: 360; easing.type: Easing.OutBack; easing.overshoot: 1.3 } }
     Behavior on x { enabled: box.visible && !grip.pressed; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
     Behavior on y { enabled: box.visible && !grip.pressed; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
     Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
@@ -104,6 +102,15 @@ Rectangle {
         Column { id: inner; x: 10; y: 10; width: parent.width - 20; spacing: 8 }
     }
 
+    Surface { anchors.fill: parent; color: box.store.cBg; line: box.pal.line }
+
+    // содержимое мягко въезжает при открытии, смене виджета и вкладки
+    property real enter: 1
+    NumberAnimation { id: enterAnim; target: box; property: "enter"; from: 0; to: 1; duration: 340; easing.type: Easing.OutCubic }
+    onOpenChanged: if (open) enterAnim.restart()
+    onLastIdChanged: enterAnim.restart()
+    onPageChanged: enterAnim.restart()
+
     // хвостик всегда смотрит на центр виджета
     Rectangle {
         readonly property string side: box.side
@@ -114,7 +121,7 @@ Rectangle {
         width: 14; height: 14; rotation: 45
         x: side === "right" ? -7 : side === "left" ? box.width - 7 : cx - 7
         y: side === "bottom" ? -7 : side === "top" ? box.height - 7 : cy - 7
-        color: box.color
+        color: box.store.cBg
     }
 
     MouseArea { anchors.fill: parent; onWheel: wheel => wheel.accepted = true }
@@ -190,6 +197,8 @@ Rectangle {
             id: body
             width: parent.width
             spacing: 12
+            opacity: box.enter
+            transform: Translate { x: (1 - box.enter) * (box.page ? 24 : -24) }
 
             Grid {
                 columns: 2
@@ -240,6 +249,11 @@ Rectangle {
                     Column {
                         id: opt
                         required property var modelData
+                        required property int index
+                        // строки появляются каскадом
+                        readonly property real shownPart: Math.max(0, Math.min(1, box.enter * 1.8 - index * 0.08))
+                        opacity: shownPart
+                        transform: Translate { y: (1 - opt.shownPart) * 12 }
                         readonly property string kind: modelData.type
                         readonly property var value: box.it?.options?.[modelData.key] ?? modelData.def
                         function set(v) { if (box.it) box.store.setOption(box.it.id, modelData.key, v) }

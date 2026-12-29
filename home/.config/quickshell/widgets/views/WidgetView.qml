@@ -11,6 +11,9 @@ Item {
     property real intro: 0
     NumberAnimation { id: enterAnim; target: view; property: "intro"; from: 0; to: 1; duration: 520; easing.type: Easing.OutCubic }
     Component.onCompleted: enterAnim.start()
+    // виды плеера живут в одном файле, поэтому смену вида ловим отдельно
+    readonly property string variant: cfg?.variant ?? ""
+    onVariantChanged: enterAnim.restart()
 
     Rectangle {
         id: surface

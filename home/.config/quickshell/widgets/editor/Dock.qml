@@ -3,7 +3,7 @@ import qs.ui
 import qs.views
 
 // Нижняя панель: только добавление виджетов и общие настройки
-Rectangle {
+Item {
     id: dock
     property var store: null
     property bool up: false
@@ -11,20 +11,20 @@ Rectangle {
 
     width: row.width + 24
     height: row.height + 24
-    radius: 28
-    color: store.cBg
-    border { width: 1; color: pal.line }
     opacity: up ? 1 : 0
-    scale: up ? 1 : 0.88
+    scale: up ? 1 : 0.92
+    property real rise: up ? 0 : 48
+    Behavior on rise { NumberAnimation { duration: 460; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
     transformOrigin: Item.Bottom
     Behavior on opacity { NumberAnimation { duration: 240 } }
     Behavior on scale { NumberAnimation { duration: 440; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
 
+    Surface { anchors.fill: parent; radius: 28; color: dock.store.cBg; line: dock.pal.line; transform: Translate { y: dock.rise } }
     MouseArea { anchors.fill: parent }
 
     Row {
         id: row
-        x: 12; y: 12
+        x: 12; y: 12 + dock.rise
         spacing: 12
 
         Repeater {
@@ -32,6 +32,17 @@ Rectangle {
             Rectangle {
                 id: tile
                 required property var modelData
+                required property int index
+                // плитки всплывают по очереди
+                property real appear: dock.up ? 1 : 0
+                Behavior on appear {
+                    SequentialAnimation {
+                        PauseAnimation { duration: dock.up ? 70 + tile.index * 45 : 0 }
+                        NumberAnimation { duration: 340; easing.type: Easing.OutCubic }
+                    }
+                }
+                opacity: appear
+                transform: Translate { y: (1 - tile.appear) * 22 - (area.containsMouse ? 4 : 0); Behavior on y { enabled: tile.appear === 1; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } } }
                 readonly property var variant: modelData.variants[0]
                 width: 144; height: 112; radius: 20
                 border { width: 1; color: area.containsMouse ? Qt.alpha(dock.pal.accent, 0.6) : "transparent" }

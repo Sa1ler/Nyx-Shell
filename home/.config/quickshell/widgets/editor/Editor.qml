@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.ui
 
 // Полноэкранный слой: сетка, направляющие, рамки виджетов и меню
 PanelWindow {
@@ -50,9 +51,14 @@ PanelWindow {
 
         Rectangle {
             anchors.fill: parent
-            color: "black"
-            opacity: editor.up ? 0.5 : 0
-            Behavior on opacity { NumberAnimation { duration: 260 } }
+            // к нижней панели затемнение гуще, сверху рабочий стол виден лучше
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#66000000" }
+                GradientStop { position: 0.6; color: "#73000000" }
+                GradientStop { position: 1; color: "#a6000000" }
+            }
+            opacity: editor.up ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
         }
 
         // Точечная сетка: одна маленькая плитка, повторённая видеокартой
@@ -127,21 +133,32 @@ PanelWindow {
             }
         }
 
-        // подсказка по управлению
-        Rectangle {
+        // подсказка по управлению: клавиши отдельными «кнопками»
+        Item {
             visible: editor.hasDock
             anchors.horizontalCenter: parent.horizontalCenter
-            y: editor.up ? 20 : -height
-            Behavior on y { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
-            width: hint.implicitWidth + 32; height: 34; radius: 17
-            color: editor.store.cBg
-            border { width: 1; color: editor.store.pal.line }
-            Text {
-                id: hint
+            y: editor.up ? 20 : -60
+            Behavior on y { NumberAnimation { duration: 460; easing.type: Easing.OutBack } }
+            width: keys.width + 24; height: 40
+            Surface { anchors.fill: parent; radius: 20; color: editor.store.cBg; line: editor.store.pal.line }
+            Row {
+                id: keys
                 anchors.centerIn: parent
-                text: "Стрелки: сдвиг     Shift: без прилипания     Del: удалить     Esc: закрыть"
-                color: editor.store.cDim
-                font.pixelSize: 11
+                spacing: 14
+                Repeater {
+                    model: [["← ↑ → ↓", "сдвиг"], ["Shift", "без прилипания"], ["Del", "удалить"], ["Esc", "закрыть"]]
+                    Row {
+                        id: hintItem
+                        required property var modelData
+                        spacing: 6
+                        Rectangle {
+                            width: cap.implicitWidth + 14; height: 22; radius: 7
+                            color: editor.store.pal.hover
+                            Text { id: cap; anchors.centerIn: parent; text: hintItem.modelData[0]; color: editor.store.cText; font { pixelSize: 11; weight: Font.DemiBold } }
+                        }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: hintItem.modelData[1]; color: editor.store.cDim; font.pixelSize: 11 }
+                    }
+                }
             }
         }
 
