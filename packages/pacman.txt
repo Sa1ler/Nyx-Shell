@@ -9,6 +9,7 @@ dunst
 fastfetch
 fd
 firefox
+fprintd
 fzf
 ghostty
 github-cli
@@ -42,6 +43,7 @@ thunar
 tree
 tree-sitter-cli
 unzip
+usbutils
 uwsm
 wev
 wget

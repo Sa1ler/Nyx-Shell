@@ -133,6 +133,7 @@ WlSessionLockSurface {
             u: win.u
             menu: win.state.menu
             active: win.state.shown
+            finger: win.state.fingerStatus === "waiting"
             px: hover.hovered ? hover.point.position.x / Math.max(1, width) - 0.5 : 0
             py: hover.hovered ? hover.point.position.y / Math.max(1, height) - 0.5 : 0
         }
@@ -160,6 +161,33 @@ WlSessionLockSurface {
             accent: win.accent
             u: win.u
             open: win.state.menu && win.state.shown
+        }
+
+        // Сканер: внизу по центру, при открытии меню перелетает на край аватара
+        FingerprintBadge {
+            id: finger
+            property real dock: win.state.menu ? 1 : 0
+            Behavior on dock { NumberAnimation { duration: 800; easing.type: Easing.InOutCubic } }
+
+            x: parent.width / 2 + 78 * win.u * dock - width / 2
+            y: (parent.height - 170 * win.u) * (1 - dock) + (parent.height / 2 - 7 * win.u) * dock
+               - height / 2 - Math.sin(dock * Math.PI) * 40 * win.u
+            scale: win.u * (1 - 0.3 * dock) * (0.6 + 0.4 * win.intro)
+            opacity: win.intro
+            visible: win.state.fingerAvailable && opacity > 0
+            status: win.state.fingerStatus
+            accent: win.accent
+            active: win.state.shown
+            onClicked: { win.state.poke(); win.state.openMenu() }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.height + 12
+                text: win.state.fingerText
+                color: "white"; font.pixelSize: 13
+                style: Text.Outline; styleColor: "#B30B0C10"
+                opacity: 1 - Math.min(1, finger.dock * 3)
+            }
         }
     }
 

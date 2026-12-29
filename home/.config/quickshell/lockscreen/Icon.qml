@@ -16,7 +16,8 @@ Item {
         reboot: "M19 12 A7 7 0 1 1 16 6.3 M16 3 V7 H12",
         sleep:  "M19 14.500 A8 8 0 1 1 9.500 5 A6.500 6.500 0 0 0 19 14.500 Z",
         play:   "M8 5 L19 12 L8 19 Z",
-        pause:  "M9 5 V19 M15 5 V19"
+        pause:  "M9 5 V19 M15 5 V19",
+        check:  "M5 12.5 L10 17.5 L19 7"
     })
 
     width: size

@@ -19,7 +19,35 @@ Scope {
     property bool caps: false
     signal submitted()         // Enter: пароль ушёл на проверку
     signal refused()           // нажатие не принято
-    function poke() { if (menu) idleTimer.restart() }
+    function poke() { if (menu) idleTimer.restart(); fingerprint.revive() }
+
+    // Отпечаток пальца
+    readonly property alias fingerStatus: fingerprint.status
+    readonly property alias fingerAvailable: fingerprint.available
+    readonly property string fingerText:
+          status === "success" ? (fingerprint.status === "success" ? "Палец распознан" : "")
+        : fingerStatus === "success" ? ""
+        : fingerStatus === "error" ? "Палец не распознан · осталось " + (fingerprint.maxFails - fingerprint.fails)
+        : fingerStatus === "retry" ? "Не считалось — приложите ещё раз"
+        : fingerStatus === "locked" ? "Слишком много попыток — введите пароль"
+        : fingerStatus === "waiting" ? "Приложите палец" : ""
+
+    FingerprintAuth {
+        id: fingerprint
+        wanted: root.shown
+        onMatched: root.unlockByFinger()
+        onMismatched: root.play("disconnect.wav")
+    }
+
+    function unlockByFinger() {
+        if (!shown || status === "success") return
+        errorTimer.stop()          // иначе он вернёт статус в idle
+        status = "success"
+        password = ""
+        if (pam.active) pam.abort()
+        play("connect.wav")
+        successTimer.restart()
+    }
     function readCaps() { capsDelay.restart() }
     // После ошибки новый ввод начинается с чистой строки
     function clearError() { if (status === "error") { errorTimer.stop(); password = ""; status = "idle" } }
@@ -83,6 +111,7 @@ Scope {
     function type(ch) {
         if (status === "checking" || status === "success") return
         openMenu()
+        fingerprint.revive()
         clearError()
         if (password.length >= 128) { refused(); return }
         cyrillic = /[\u0400-\u04FF]/.test(ch)
@@ -126,6 +155,7 @@ Scope {
             console.warn("PAM результат:", PamResult.toString(result))
             if (result === PamResult.Success) {
                 root.status = "success"
+                fingerprint.stop()
                 root.play("connect.wav")
                 successTimer.restart()
             } else root.fail()
@@ -146,7 +176,7 @@ Scope {
     }
     Timer { id: grabTimeout; interval: 1500; onTriggered: root.engage() }
 
-    Timer { id: successTimer; interval: 620; onTriggered: root.release() }
+    Timer { id: successTimer; interval: 800; onTriggered: root.release() }
     Timer { id: errorTimer; interval: 900; onTriggered: { root.password = ""; root.status = "idle" } }
     Timer { id: testTimer; interval: 40000; onTriggered: root.release() }
     Timer {

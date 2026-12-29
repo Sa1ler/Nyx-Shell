@@ -10,6 +10,7 @@ Item {
     property real u: 1
     property bool menu: false
     property bool active: false
+    property bool finger: false
     property real px: 0
     property real py: 0
     Behavior on px { SmoothedAnimation { velocity: 0.6 } }
@@ -91,7 +92,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 56 * root.u
-        text: "Начните вводить пароль"
+        text: root.finger ? "или начните вводить пароль" : "Начните вводить пароль"
         color: "white"; font.pixelSize: 15; font.letterSpacing: 2
         property real breath: 1
         opacity: root.intro * breath

@@ -153,8 +153,12 @@ Item {
                 : st === "success" ? "Добро пожаловать"
                 : card.lock.caps ? "⇪ Включён Caps Lock"
                 : card.lock.cyrillic && card.lock.password.length ? "Русская раскладка"
+                : card.lock.fingerStatus === "error" || card.lock.fingerStatus === "retry"
+                  || card.lock.fingerStatus === "locked" ? card.lock.fingerText
+                : card.lock.fingerStatus === "waiting" && !card.lock.password.length ? "Приложите палец или введите пароль"
                 : "Enter — войти  ·  Esc — очистить"
-            color: st === "error" ? "#FF5C6C" : st === "success" ? "#5BE39B"
+            color: st === "error" || card.lock.fingerStatus === "error" || card.lock.fingerStatus === "locked" ? "#FF5C6C"
+                 : st === "success" ? "#5BE39B"
                  : card.lock.caps || (card.lock.cyrillic && card.lock.password.length) ? "#FFC857" : "#C8CBD6"
             Behavior on color { ColorAnimation { duration: 200 } }
             onTextChanged: appear.restart()
