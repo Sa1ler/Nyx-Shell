@@ -1,5 +1,6 @@
 claude-desktop-extra
 happ-desktop-bin
+libfprint-2-tod1-goodix-v2
 quickshell-git
 teams-for-linux-bin
 visual-studio-code-bin
