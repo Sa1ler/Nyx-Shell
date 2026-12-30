@@ -163,16 +163,15 @@ WlSessionLockSurface {
             open: win.state.menu && win.state.shown
         }
 
-        // Сканер: внизу по центру, при открытии меню перелетает на край аватара
+        // Сканер: внизу по центру, при открытии меню опускается под кнопки питания
         FingerprintBadge {
             id: finger
             property real dock: win.state.menu ? 1 : 0
-            Behavior on dock { NumberAnimation { duration: 800; easing.type: Easing.InOutCubic } }
+            Behavior on dock { NumberAnimation { duration: 700; easing.type: Easing.InOutCubic } }
 
-            x: parent.width / 2 + 78 * win.u * dock - width / 2
-            y: (parent.height - 170 * win.u) * (1 - dock) + (parent.height / 2 - 7 * win.u) * dock
-               - height / 2 - Math.sin(dock * Math.PI) * 40 * win.u
-            scale: win.u * (1 - 0.3 * dock) * (0.6 + 0.4 * win.intro)
+            x: (parent.width - width) / 2
+            y: parent.height - (170 - 90 * dock) * win.u - height / 2
+            scale: win.u * (1 - 0.22 * dock) * (0.6 + 0.4 * win.intro)
             opacity: win.intro
             visible: win.state.fingerAvailable && opacity > 0
             status: win.state.fingerStatus

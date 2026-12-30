@@ -434,9 +434,10 @@ Item {
         Behavior on color { ColorAnimation { duration: 220 } }
 
         Rectangle {
-            width: 14
+            width: swArea.pressed ? 19 : 14
             height: 14
             radius: 7
+            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             anchors.verticalCenter: parent.verticalCenter
             x: sw.checked ? parent.width - width - 3 : 3
             color: sw.checked ? "#000000" : "#FFFFFF"
@@ -444,6 +445,7 @@ Item {
         }
 
         MouseArea {
+            id: swArea
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
             onClicked: sw.clicked()

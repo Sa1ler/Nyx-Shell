@@ -8,7 +8,6 @@ dolphin
 dunst
 fastfetch
 fd
-firefox
 fprintd
 fzf
 ghostty
@@ -16,7 +15,6 @@ github-cli
 grub
 htop
 hyprland
-hyprlock
 hyprshot
 intel-gpu-tools
 intel-ucode

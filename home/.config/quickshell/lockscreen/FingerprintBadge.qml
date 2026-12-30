@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 
-// Круглый значок сканера: пульс ожидания, луч, заливка и галочка при успехе
+// Сканер: кольцо с бегущими дугами, свет проходит по гребням, при успехе кольцо замыкается
 Item {
     id: badge
 
@@ -14,124 +14,127 @@ Item {
     height: 88
 
     readonly property bool ok: status === "success"
-    readonly property bool waiting: status === "waiting"
-    readonly property color tint: ok ? "#5BE39B"
-                                : status === "error" ? "#FF5C6C"
-                                : status === "retry" ? "#FFC857"
-                                : status === "locked" || status === "off" ? "#6B6F7C"
-                                : accent
-    Behavior on tintMix { ColorAnimation { duration: 220 } }
-    property color tintMix: tint
+    readonly property bool bad: status === "error" || status === "locked"
+    readonly property bool waiting: status === "waiting" && active
+    property color tint: ok ? "#5BE39B" : bad ? "#FF5C6C" : status === "retry" ? "#FFC857"
+                       : status === "off" ? "#6B6F7C" : accent
+    Behavior on tint { ColorAnimation { duration: 240 } }
 
-    property real fill: ok ? 1 : status === "error" || status === "retry" ? 1 : 0
-    Behavior on fill { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    property real closed: ok || bad || status === "retry" ? 1 : 0
+    Behavior on closed { NumberAnimation { duration: 520; easing.type: Easing.InOutCubic } }
 
     onStatusChanged: {
         if (status === "error" || status === "retry") shake.restart()
         if (ok) burst.restart()
     }
 
-    // Два расходящихся кольца, пока ждём палец
-    Repeater {
-        model: 2
-        Rectangle {
-            id: ripple
-            required property int index
-            property real t: 0
-            anchors.fill: parent
-            radius: width / 2
-            color: "transparent"
-            border.width: 2; border.color: badge.tintMix
-            scale: 1 + 0.55 * t
-            opacity: badge.waiting && badge.active ? (1 - t) * 0.6 : 0
-            SequentialAnimation on t {
-                running: badge.waiting && badge.active
-                PauseAnimation { duration: ripple.index * 1100 }
-                NumberAnimation { from: 0; to: 1; duration: 2200; loops: Animation.Infinite; easing.type: Easing.OutSine }
-            }
+    component Ridges: Shape {
+        property color ink: "white"
+        width: 48; height: 48
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            strokeColor: ink; strokeWidth: 2; fillColor: "transparent"
+            capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+            PathSvg { path: "M20.5 25.0 A3.5 4.5 0 0 1 27.5 25.0 Q27.5 30.4 26.0 34.0 M18.3 30.8 A7.5 9 0 1 1 31.5 25.3 Q31.5 31.3 30.0 35.3 M14.0 31.8 A11.5 13.5 0 0 1 27.0 12.0 M30.6 13.9 A11.5 13.5 0 0 1 34.4 30.7 M10.0 32.6 A15.5 18 0 0 1 11.3 14.7 M14.5 10.8 A15.5 18 0 0 1 39.3 28.1 Q39.3 30.5 37.8 32.1 M5.7 17.5 A19.5 22 0 0 1 30.7 4.3 M36.0 7.7 A19.5 22 0 0 1 43.2 21.2" }
+        }
+    }
+    component Arc: Shape {
+        property real from: 0
+        property real sweep: 90
+        anchors.fill: parent
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            fillColor: "transparent"; strokeColor: badge.tint; strokeWidth: 3
+            capStyle: ShapePath.RoundCap
+            PathAngleArc { centerX: 44; centerY: 44; radiusX: 42; radiusY: 42; startAngle: from; sweepAngle: sweep }
         }
     }
 
+    // Мягкое дыхание вокруг
+    Rectangle {
+        id: halo
+        anchors.centerIn: parent
+        width: 104; height: 104; radius: 52
+        color: Qt.alpha(badge.tint, 0.14)
+        SequentialAnimation on scale {
+            running: badge.waiting; loops: Animation.Infinite
+            NumberAnimation { to: 1.12; duration: 1600; easing.type: Easing.InOutSine }
+            NumberAnimation { to: 0.96; duration: 1600; easing.type: Easing.InOutSine }
+        }
+    }
     // Волна при совпадении
     Rectangle {
         id: wave
         property real t: 1
-        anchors.fill: parent
-        radius: width / 2
+        anchors.fill: parent; radius: width / 2
         color: "transparent"
-        border.width: 3; border.color: "#5BE39B"
-        scale: 1 + 1.6 * t
+        border.width: 2; border.color: "#5BE39B"
+        scale: 1 + 1.4 * t
         opacity: 1 - t
-        NumberAnimation { id: burst; target: wave; property: "t"; from: 0; to: 1; duration: 700; easing.type: Easing.OutCubic }
+        NumberAnimation { id: burst; target: wave; property: "t"; from: 0; to: 1; duration: 750; easing.type: Easing.OutCubic }
     }
 
     Item {
         id: body
-        width: parent.width; height: parent.height
+        width: 88; height: 88
+        scale: press.pressed ? 0.92 : press.containsMouse ? 1.06 : 1
+        Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
 
         Rectangle {
-            anchors.fill: parent; radius: width / 2
-            color: "#F20B0C10"
-            border.width: 2; border.color: Qt.alpha(badge.tintMix, 0.7)
+            anchors.fill: parent; anchors.margins: 6; radius: width / 2
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#F21A1D29" }
+                GradientStop { position: 1; color: "#F20B0C10" }
+            }
+            border.width: 1; border.color: "#24FFFFFF"
         }
 
-        component Ridges: Shape {
-            property color ink: "white"
-            width: 48; height: 48
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: ink; strokeWidth: 2.4; fillColor: "transparent"
-                capStyle: ShapePath.RoundCap
-                PathSvg { path: "M8 15 C15 3 33 3 40 15 M6 31 C4 6 44 6 42 27 C42 33 36 33 35 28 C34 13 14 13 13 28 C13 34 15 38 18 42 M11 38 C9 35 7 33 8 27 C9 8 39 8 36 25 M19 28 C19 21 29 21 29 28 C29 37 35 39 40 36 M24 28 C24 38 28 42 34 44 M18 34 C19 39 22 43 26 45" }
-            }
+        // Две дуги крутятся в ожидании и смыкаются в кольцо по результату
+        Item {
+            anchors.fill: parent
+            NumberAnimation on rotation { running: badge.waiting; from: 0; to: 360; duration: 4200; loops: Animation.Infinite }
+            Arc { from: -90; sweep: 64 + 116 * badge.closed }
+            Arc { from: 90; sweep: 64 + 116 * badge.closed }
         }
 
         Item {
-            id: ridgeBox
             anchors.centerIn: parent
             width: 48; height: 48
             opacity: badge.ok ? 0 : 1
-            scale: badge.ok ? 0.6 : 1
-            Behavior on opacity { SequentialAnimation { PauseAnimation { duration: 260 } NumberAnimation { duration: 160 } } }
-            Behavior on scale { SequentialAnimation { PauseAnimation { duration: 260 } NumberAnimation { duration: 200 } } }
+            scale: badge.ok ? 0.5 : 1
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+            Behavior on scale { NumberAnimation { duration: 300; easing.type: Easing.InBack } }
 
-            Ridges { ink: "#66FFFFFF" }
-            // Цветная копия «наливается» снизу вверх
+            Ridges { ink: badge.waiting ? "#59FFFFFF" : badge.tint }
+
+            // Полоса света: цветная копия гребней видна только внутри неё
             Item {
-                y: 48 * (1 - badge.fill)
-                width: 48; height: 48 * badge.fill
+                id: band
+                width: 48; height: 14
                 clip: true
-                Ridges { y: -parent.y; ink: badge.tintMix }
-            }
-            // Луч сканера
-            Rectangle {
-                id: beam
-                x: 2; width: 44; height: 2; radius: 1
-                color: badge.accent
-                visible: badge.waiting && badge.active
+                visible: badge.waiting
+                Ridges { y: -band.y; ink: Qt.lighter(badge.tint, 1.25) }
                 SequentialAnimation on y {
-                    running: beam.visible; loops: Animation.Infinite
-                    NumberAnimation { from: 4; to: 44; duration: 1300; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 4; duration: 1300; easing.type: Easing.InOutSine }
+                    running: badge.waiting; loops: Animation.Infinite
+                    NumberAnimation { from: -14; to: 48; duration: 1500; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: -14; duration: 1500; easing.type: Easing.InOutSine }
                 }
             }
         }
 
         Icon {
             anchors.centerIn: parent
-            size: 40
-            name: "check"
-            color: "#5BE39B"
+            size: 42; name: "check"; color: "#5BE39B"
             opacity: badge.ok ? 1 : 0
             scale: badge.ok ? 1 : 0.3
-            Behavior on opacity { SequentialAnimation { PauseAnimation { duration: 320 } NumberAnimation { duration: 180 } } }
-            Behavior on scale { SequentialAnimation { PauseAnimation { duration: 320 } NumberAnimation { duration: 340; easing.type: Easing.OutBack } } }
+            Behavior on opacity { SequentialAnimation { PauseAnimation { duration: 240 } NumberAnimation { duration: 180 } } }
+            Behavior on scale { SequentialAnimation { PauseAnimation { duration: 240 } NumberAnimation { duration: 380; easing.type: Easing.OutBack } } }
         }
 
         // Перечёркнутый значок после пяти промахов
         Rectangle {
             anchors.centerIn: parent
-            width: badge.status === "locked" ? 58 : 0
+            width: badge.status === "locked" ? 56 : 0
             height: 3; radius: 2; rotation: -45
             color: "#FF5C6C"
             Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
@@ -146,5 +149,5 @@ Item {
         NumberAnimation { target: body; property: "x"; to: 0; duration: 100 }
     }
 
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: badge.clicked() }
+    MouseArea { id: press; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: badge.clicked() }
 }
