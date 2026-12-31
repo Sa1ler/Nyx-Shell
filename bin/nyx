@@ -16,6 +16,7 @@ IPC_BAR="bar"          # шелл, в котором живёт IpcHandler "topb
 IPC_CC="controlcenter" # шелл центра управления (IpcHandler "controlcenter")
 IPC_WG="widgets"       # шелл виджетов (IpcHandler "widgets")
 IPC_LOCK="lockscreen"  # шелл блокировки (IpcHandler "lockscreen")
+IPC_OH="overheat"      # защита от перегрева (IpcHandler "overheat")
 
 
 # ---------- утилиты ----------
@@ -40,6 +41,11 @@ resolve() {           # "all" или имя -> список имён
     fi
 }
 
+# для start и reload: в "all" не входят шеллы, которые запускаются только по команде
+resolve_run() {
+    if [ "$1" = "all" ] || [ -z "$1" ]; then resolve all | grep -vx "$IPC_OH"; else resolve "$1"; fi
+}
+
 need_jq() { command -v jq >/dev/null || { echo "нужен jq: sudo pacman -S jq" >&2; exit 1; }; }
 
 fmt_uptime() {        # секунды -> 2d3h / 4h12m / 7m05s
@@ -59,7 +65,7 @@ cpu_ticks() {         # utime+stime процесса в тиках
 cmd_start() {
     local n
     [ "${1:-}" = "$IPC_LOCK" ] && { echo "локскрин запускается только блокировкой: nyx lock"; return; }
-    for n in $(resolve "${1:-all}"); do
+    for n in $(resolve_run "${1:-all}"); do
         if is_running "$n"; then echo "= $n уже запущен"; continue; fi
         qs -c "$n" -d && echo "+ $n запущен"
     done
@@ -69,6 +75,7 @@ cmd_stop() {
     local n
     for n in $(resolve "${1:-all}"); do
         [ "$n" = "$IPC_LOCK" ] && lock_busy && { echo "! $n: экран заблокирован, не трогаю"; continue; }
+        [ "$n" = "$IPC_OH" ] && oh_busy && { echo "! $n: экран заблокирован, не трогаю"; continue; }
         if is_running "$n"; then qs kill -c "$n" && echo "- $n остановлен"; else echo "= $n не запущен"; fi
     done
 }
@@ -76,8 +83,9 @@ cmd_stop() {
 cmd_reload() {
     local n
     [ "${1:-}" = "$IPC_LOCK" ] && { echo "локскрин запускается только блокировкой: nyx lock"; return; }
-    for n in $(resolve "${1:-all}"); do
+    for n in $(resolve_run "${1:-all}"); do
         [ "$n" = "$IPC_LOCK" ] && lock_busy && { echo "! $n: экран заблокирован, не трогаю"; continue; }
+        [ "$n" = "$IPC_OH" ] && oh_busy && { echo "! $n: экран заблокирован, не трогаю"; continue; }
         is_running "$n" && qs kill -c "$n"
         sleep 0.3
         qs -c "$n" -d && echo "↻ $n перезапущен"
@@ -348,12 +356,62 @@ cmd_lock() {
     esac
 }
 
+# ---------- защита от перегрева ----------
+
+OH_CFG="$QS_DIR/$IPC_OH/config.json"
+
+oh_ipc() { timeout 3 qs -c "$IPC_OH" ipc call overheat "$@" 2>/dev/null; }
+
+# как lock_busy: не отвечающий шелл считаем заблокированным
+oh_busy() { is_running "$IPC_OH" && [ "$(oh_ipc isLocked)" != false ]; }
+
+oh_set() {            # oh_set <ключ> <значение>
+    local tmp; tmp=$(mktemp "$OH_CFG.XXXXXX")
+    jq --arg k "$1" --argjson v "$2" '.[$k] = $v' "$OH_CFG" > "$tmp" && mv "$tmp" "$OH_CFG" || { rm -f "$tmp"; return 1; }
+}
+
+oh_ensure() {         # запустить шелл и дождаться IPC
+    is_running "$IPC_OH" || cmd_start "$IPC_OH" || return 1
+    local i
+    for i in $(seq 30); do
+        oh_ipc status >/dev/null && return 0
+        sleep 0.1
+    done
+    echo "защита не отвечает, смотрите: nyx log $IPC_OH" >&2
+    return 1
+}
+
+# nyx overheat [status|on|off|test|limit N|cool N|snooze МИН]
+cmd_overheat() {
+    need_jq
+    [ -f "$OH_CFG" ] || { echo "нет файла: $OH_CFG" >&2; return 1; }
+    local a="${1:-status}" v="${2:-}" limit cool
+    limit=$(jq -r .limit "$OH_CFG"); cool=$(jq -r .cool "$OH_CFG")
+    case "$a" in
+        status)
+            jq -r '"защита: \(if .enabled then "вкл" else "выкл" end)   порог: \(.limit)°C   остыло: \(.cool)°C   пауза: \(.snooze) мин"' "$OH_CFG"
+            if is_running "$IPC_OH"; then echo "сейчас: $(oh_ipc status)"; else echo "шелл не запущен: nyx start $IPC_OH"; fi ;;
+        on)   oh_set enabled true && oh_ensure && echo "защита включена" ;;
+        off)  oh_set enabled false && echo "защита выключена" ;;
+        unlock) oh_ipc unlock && echo "разблокировано" ;;
+        test) oh_ensure && oh_ipc test && echo "тест: экран снимется сам через 30 секунд" ;;
+        limit|cool|snooze)
+            [[ "$v" =~ ^[1-9][0-9]{0,2}$ ]] || { echo "использование: nyx overheat $a <число>" >&2; return 1; }
+            case "$a" in
+                limit) [ "$v" -gt "$cool" ] && [ "$v" -le 100 ] || { echo "порог: от $((cool + 1)) до 100" >&2; return 1; } ;;
+                cool)  [ "$v" -ge 30 ] && [ "$v" -lt "$limit" ] || { echo "остыло: от 30 до $((limit - 1))" >&2; return 1; } ;;
+            esac
+            oh_set "$a" "$v" && echo "$a = $v" ;;
+        *)    echo "использование: nyx overheat [status|on|off|test|unlock|limit N|cool N|snooze МИН]" >&2; return 1 ;;
+    esac
+}
+
 cmd_help() {
 cat <<'EOF'
 nyx: управление Quickshell и системой
 
   nyx status [-w]              состояние, CPU, память, настройки (-w: обновлять)
-  nyx start  [шелл|all]        запустить
+  nyx start  [шелл|all]        запустить (all без overheat)
   nyx stop   [шелл|all]        остановить
   nyx reload [шелл|all]        перезапустить (по умолчанию all)
   nyx log <шелл>               логи шелла
@@ -367,6 +425,13 @@ nyx: управление Quickshell и системой
   nyx lock test                тест с автоснятием через 40 с
   nyx lock rescue              из TTY: выбраться, если локскрин завис или упал
   nyx lock log                 логи последнего запуска
+
+  nyx overheat                 защита от перегрева: состояние и температура
+  nyx start overheat           запустить защиту (сама не стартует)
+  nyx overheat on|off|test     включить, выключить, проверить
+  nyx overheat unlock          снять блокировку из терминала или TTY
+  nyx overheat limit|cool N    порог блокировки и «остыло», °C
+  nyx overheat snooze МИН      пауза после разблокировки
 
   nyx widgets                  открыть/закрыть док виджетов
   nyx widgets open|close       открыть или закрыть док
@@ -404,6 +469,7 @@ case "${1:-help}" in
     close)  shift; cmd_close  "$@" ;;
     theme)  shift; cmd_theme  "$@" ;;
     lock)   shift; cmd_lock   "$@" ;;
+    overheat|oh) shift; cmd_overheat "$@" ;;
     widgets|wg) shift; cmd_widgets "$@" ;;
     dnd)    shift; cmd_dnd    "$@" ;;
     night)  shift; cmd_night  "$@" ;;
