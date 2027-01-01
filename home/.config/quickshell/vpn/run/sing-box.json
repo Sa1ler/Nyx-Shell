@@ -1,0 +1,61 @@
+{
+ "log": {
+  "level": "warn"
+ },
+ "dns": {
+  "servers": [
+   {
+    "type": "https",
+    "tag": "remote",
+    "server": "1.1.1.1",
+    "detour": "proxy"
+   }
+  ]
+ },
+ "inbounds": [
+  {
+   "type": "tun",
+   "address": [
+    "172.19.0.1/30",
+    "fdfe:dcba:9876::1/126"
+   ],
+   "auto_route": true,
+   "strict_route": true
+  }
+ ],
+ "outbounds": [
+  {
+   "type": "socks",
+   "tag": "proxy",
+   "server": "127.0.0.1",
+   "server_port": 20808
+  },
+  {
+   "type": "direct",
+   "tag": "direct"
+  }
+ ],
+ "route": {
+  "auto_detect_interface": true,
+  "final": "proxy",
+  "rules": [
+   {
+    "action": "sniff"
+   },
+   {
+    "protocol": "dns",
+    "action": "hijack-dns"
+   },
+   {
+    "ip_cidr": [
+     "163.5.216.36/32"
+    ],
+    "outbound": "direct"
+   },
+   {
+    "ip_is_private": true,
+    "outbound": "direct"
+   }
+  ]
+ }
+}

@@ -1,6 +1,6 @@
 {
   "enabled": true,
-  "limit": 95,
+  "limit": 99,
   "cool": 85,
   "snooze": 5
 }

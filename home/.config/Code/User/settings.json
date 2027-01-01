@@ -74,7 +74,7 @@
   // ==================== НАВИГАЦИЯ ====================
   "breadcrumbs.enabled": true,
   "security.workspace.trust.untrustedFiles": "open",
-  "editor.matchBrackets": "never",
+  "editor.matchBrackets": false,
   "explorer.confirmPasteNative": false,
   "explorer.confirmDragAndDrop": false // Хлебные крошки
 }

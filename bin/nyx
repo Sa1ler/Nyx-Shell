@@ -406,6 +406,15 @@ cmd_overheat() {
     esac
 }
 
+# nyx vpn [menu|add|up N|down|update|status]
+cmd_vpn() {
+    if [ "${1:-menu}" = menu ]; then
+        qs -c "$IPC_BAR" ipc call topbar toggle vpn
+    else
+        python3 "$QS_DIR/vpn/vpn.py" "$@"
+    fi
+}
+
 cmd_help() {
 cat <<'EOF'
 nyx: управление Quickshell и системой
@@ -432,6 +441,9 @@ nyx: управление Quickshell и системой
   nyx overheat unlock          снять блокировку из терминала или TTY
   nyx overheat limit|cool N    порог блокировки и «остыло», °C
   nyx overheat snooze МИН      пауза после разблокировки
+
+  nyx vpn                      меню VPN
+  nyx vpn add|up N|down|update|status
 
   nyx widgets                  открыть/закрыть док виджетов
   nyx widgets open|close       открыть или закрыть док
@@ -470,6 +482,7 @@ case "${1:-help}" in
     theme)  shift; cmd_theme  "$@" ;;
     lock)   shift; cmd_lock   "$@" ;;
     overheat|oh) shift; cmd_overheat "$@" ;;
+    vpn)    shift; cmd_vpn "$@" ;;
     widgets|wg) shift; cmd_widgets "$@" ;;
     dnd)    shift; cmd_dnd    "$@" ;;
     night)  shift; cmd_night  "$@" ;;

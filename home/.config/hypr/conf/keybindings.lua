@@ -63,6 +63,7 @@ hl.bind(mainMod .. " + P", exec("nyx toggle power"))
 hl.bind("F10",             exec("nyx toggle screenshot"))
 hl.bind(mainMod .. " + K", exec("nyx widgets"))
 hl.bind("SUPER + L", hl.dsp.exec_cmd("qs -c lockscreen -n -d"))
+hl.bind("SUPER + X", exec("nyx vpn"))
 
 
 -- =============================================================================

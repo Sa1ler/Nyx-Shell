@@ -39,6 +39,7 @@ PanelWindow {
     readonly property int modePower: 9
     readonly property int modeSettings: 10
     readonly property int modePlayer: 11
+    readonly property int modeVpn: 12
 
     readonly property bool musicPlaying: Mpris.players.values.some(p => p.isPlaying)
     property bool playerDragging: false
@@ -72,7 +73,8 @@ PanelWindow {
         [400, 420],                    // bluetooth
         [460, 200],                    // power
         [640, 420],                    // settings
-        [440, 196]                     // player
+        [440, 196],                    // player
+        [640, 404]                     // vpn
     ]
 
     readonly property int targetWidth: sizes[currentMode][0]
@@ -184,7 +186,8 @@ PanelWindow {
         bluetooth: modeBluetooth,
         power: modePower,
         settings: modeSettings,
-        player: modePlayer
+        player: modePlayer,
+        vpn: modeVpn
     })
 
     // hasOwnProperty вместо `in`: имена вроде "toString" из IPC не должны проходить
@@ -594,6 +597,21 @@ PanelWindow {
                     spectrum: visualizer.values
                     artCache: root.artCache
                     onDraggingChanged: root.playerDragging = dragging
+                }
+            }
+
+            FadeLoader {
+                speed: root.animSpeed
+                box: root.sizes[root.modeVpn]
+                inset: 12
+                shown: root.currentMode === root.modeVpn
+                sourceComponent: VpnPopup {
+                    anchors.fill: parent
+                    theme: root.theme
+                    soundManager: root.soundManager
+                    active: root.currentMode === root.modeVpn
+                    enabled: active
+                    onClose: root.currentMode = root.modeNone
                 }
             }
 

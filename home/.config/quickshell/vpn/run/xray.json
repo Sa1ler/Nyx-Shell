@@ -1,0 +1,38 @@
+{
+ "log": {
+  "loglevel": "warning"
+ },
+ "inbounds": [
+  {
+   "listen": "127.0.0.1",
+   "port": 20808,
+   "protocol": "socks",
+   "settings": {
+    "udp": true
+   }
+  }
+ ],
+ "outbounds": [
+  {
+   "protocol": "vless",
+   "settings": {
+    "address": "163.5.216.36",
+    "port": 8443,
+    "id": "b4c7cb6a-7f07-49b5-8c40-6c83c1f2eb57",
+    "encryption": "none",
+    "flow": "xtls-rprx-vision"
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "norrbitch.pro",
+     "fingerprint": "firefox",
+     "publicKey": "cynncQk7kKzEQaExg-FN7pMqFaZPSXEi_Ggy7AXXmVg",
+     "shortId": "3f8ad1",
+     "spiderX": ""
+    }
+   }
+  }
+ ]
+}

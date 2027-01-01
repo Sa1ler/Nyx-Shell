@@ -8,7 +8,6 @@ dolphin
 dunst
 fastfetch
 fd
-flatseal
 fprintd
 fzf
 ghostty
@@ -28,13 +27,13 @@ network-manager-applet
 obs-studio
 playerctl
 polkit-kde-agent
-qbittorrent
 qt5-tools
 qt6-virtualkeyboard
 rsync
 rustup
 sddm
 shellcheck
+sing-box
 sof-firmware
 sox
 starship
